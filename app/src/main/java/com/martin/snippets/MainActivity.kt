@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var syncInfo: TextView
     private lateinit var list: LinearLayout
+    private lateinit var typingBtn: Button
+    private lateinit var autoBtn: Button
 
     private val reqImport = 1
     private val reqExport = 2
@@ -45,6 +47,7 @@ class MainActivity : Activity() {
         })
         box.addView(btn("Swipe corner…") { pickCorner() })
         box.addView(btn("Add snippet") { edit(null) })
+        box.addView(btn("Remove prefix from all triggers…") { stripPrefix() })
         box.addView(btn("Import CSV") {
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -70,6 +73,10 @@ class MainActivity : Activity() {
                 )
             }, reqTree)
         })
+        typingBtn = btn("") { Store.setTyping(this, !Store.typing(this)); refresh() }
+        autoBtn = btn("") { Store.setAutoExpand(this, !Store.autoExpand(this)); refresh() }
+        box.addView(typingBtn)
+        box.addView(autoBtn)
         box.addView(syncInfo)
         box.addView(TextView(this).apply {
             text = "Snippets"
@@ -101,6 +108,8 @@ class MainActivity : Activity() {
         val names = arrayOf("top left", "top right", "bottom left", "bottom right")
         status.text = (if (serviceEnabled()) "Service is ON." else "Service is OFF.") +
             " Swipe in from the ${names[Store.corner(this)]} corner while a text field is focused."
+        typingBtn.text = "Typed-trigger suggestions: " + if (Store.typing(this)) "ON" else "OFF"
+        autoBtn.text = "Auto-expand single triggers on space: " + if (Store.autoExpand(this)) "ON" else "OFF"
         syncInfo.text = Store.syncUri(this)?.let { "Syncing ${Store.FILE} with the chosen folder." }
             ?: "No sync folder chosen (local only)."
 
@@ -115,7 +124,9 @@ class MainActivity : Activity() {
                 setOnClickListener { edit(s) }
             }
             row.addView(TextView(this).apply {
-                text = if (s.group.isBlank()) s.abbr else "${s.abbr}  ·  ${s.group}"
+                text = s.abbr +
+                    (if (s.trigger.isBlank()) "" else "  [${s.trigger}]") +
+                    (if (s.group.isBlank()) "" else "  ·  ${s.group}")
                 textSize = 16f
                 setTextColor(Color.BLACK)
             })
@@ -126,6 +137,38 @@ class MainActivity : Activity() {
             })
             list.addView(row)
         }
+    }
+
+    private fun stripPrefix() {
+        val et = EditText(this).apply { setText("z"); setSingleLine() }
+        val box = LinearLayout(this).apply {
+            setPadding(px(20), px(8), px(20), 0)
+            addView(et, LinearLayout.LayoutParams(-1, -2))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remove prefix from triggers")
+            .setMessage(
+                "Removes this prefix from the start of every trigger, so zmob becomes mob. " +
+                    "Short results such as \"car\" or \"pin\" will then react whenever you type them. " +
+                    "Turn off auto-expand if that gets in the way."
+            )
+            .setView(box)
+            .setPositiveButton("Remove") { _, _ ->
+                val p = et.text.toString().trim().lowercase()
+                if (p.isEmpty()) return@setPositiveButton
+                var n = 0
+                Store.items.forEach { s ->
+                    if (s.trigger.length > p.length && s.trigger.lowercase().startsWith(p)) {
+                        s.trigger = s.trigger.substring(p.length)
+                        n++
+                    }
+                }
+                Store.save(this)
+                refresh()
+                Toast.makeText(this, "Updated $n triggers", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pickCorner() {
@@ -139,6 +182,10 @@ class MainActivity : Activity() {
     private fun edit(s: Snippet?) {
         val ab = EditText(this).apply { hint = "Abbreviation / name"; setText(s?.abbr ?: "") }
         val gr = EditText(this).apply { hint = "Group (optional)"; setText(s?.group ?: "") }
+        val tr = EditText(this).apply {
+            hint = "Trigger to type (optional; same trigger on several snippets = numbered choices)"
+            setText(s?.trigger ?: "")
+        }
         val tx = EditText(this).apply {
             hint = "Text to insert"
             minLines = 4
@@ -149,7 +196,7 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
-            addView(ab); addView(gr); addView(tx)
+            addView(ab); addView(gr); addView(tr); addView(tx)
         }
         AlertDialog.Builder(this)
             .setTitle(if (s == null) "New snippet" else "Edit snippet")
@@ -158,8 +205,8 @@ class MainActivity : Activity() {
                 val a = ab.text.toString().trim()
                 val t = tx.text.toString()
                 if (a.isEmpty() && t.isEmpty()) return@setPositiveButton
-                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim()))
-                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim() }
+                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim()))
+                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim() }
                 Store.save(this); refresh()
             }
             .setNegativeButton("Cancel", null)

@@ -5,7 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
-data class Snippet(var abbr: String, var text: String, var group: String = "")
+data class Snippet(var abbr: String, var text: String, var group: String = "", var trigger: String = "")
 
 /**
  * Snippets live in a local snippets.csv. If a sync folder is chosen (any folder kept in sync by
@@ -16,6 +16,11 @@ object Store {
     const val FILE = "snippets.csv"
     val items = mutableListOf<Snippet>()
 
+    private var stamp = -1L
+    private var lastPull = 0L
+    private var index: Map<String, List<Snippet>> = emptyMap()
+    private var maxTrigger = 0
+
     private fun prefs(c: Context) = c.getSharedPreferences("prefs", Context.MODE_PRIVATE)
     private fun local(c: Context) = File(c.filesDir, FILE)
 
@@ -25,9 +30,15 @@ object Store {
     fun syncUri(c: Context): String? = prefs(c).getString("sync_uri", null)
     fun setSyncUri(c: Context, v: String?) = prefs(c).edit().putString("sync_uri", v).apply()
 
+    /** Typed-trigger suggestions on/off, and auto-expand of single-variant triggers on space. */
+    fun typing(c: Context): Boolean = prefs(c).getBoolean("typing", true)
+    fun setTyping(c: Context, v: Boolean) = prefs(c).edit().putBoolean("typing", v).apply()
+    fun autoExpand(c: Context): Boolean = prefs(c).getBoolean("auto_expand", true)
+    fun setAutoExpand(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_expand", v).apply()
+
     fun toCsv(): String = Csv.write(
-        listOf(listOf("abbreviation", "expansion", "group")) +
-            items.map { listOf(it.abbr, it.text, it.group) }
+        listOf(listOf("abbreviation", "expansion", "group", "trigger")) +
+            items.map { listOf(it.abbr, it.text, it.group, it.trigger) }
     )
 
     fun parseCsv(text: String): List<Snippet> {
@@ -38,19 +49,61 @@ object Store {
         val body = if (hasHeader) rows.drop(1) else rows
         return body
             .filter { it.size >= 2 && (it[0].isNotBlank() || it[1].isNotBlank()) }
-            .map { Snippet(it[0], it[1], it.getOrElse(2) { "" }) }
+            .map { Snippet(it[0], it[1], it.getOrElse(2) { "" }, it.getOrElse(3) { "" }) }
     }
 
     fun load(c: Context) {
         runCatching { pull(c) }
+        lastPull = System.currentTimeMillis()
+        readLocal(c)
+    }
+
+    private fun readLocal(c: Context) {
         items.clear()
         val f = local(c)
         if (f.exists()) items.addAll(parseCsv(f.readText()))
+        stamp = if (f.exists()) f.lastModified() else 0L
+        rebuild()
+    }
+
+    /** Cheap check used on every keystroke: re-read only if the file changed. */
+    private fun ensureFresh(c: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastPull > 30_000) {
+            lastPull = now
+            runCatching { pull(c) }
+        }
+        val f = local(c)
+        val m = if (f.exists()) f.lastModified() else 0L
+        if (m != stamp) readLocal(c)
+    }
+
+    private fun rebuild() {
+        index = items.filter { it.trigger.isNotBlank() }.groupBy { it.trigger.trim().lowercase() }
+        maxTrigger = (index.keys.maxOfOrNull { it.length } ?: 0).coerceAtMost(64)
+    }
+
+    /**
+     * Longest trigger that [s] ends with, starting on a word boundary.
+     * Returns (start index in s, variants in file order), or null.
+     */
+    fun matchAtEnd(c: Context, s: String): Pair<Int, List<Snippet>>? {
+        ensureFresh(c)
+        if (index.isEmpty()) return null
+        val lower = s.lowercase().let { if (it.length == s.length) it else s }
+        for (len in minOf(maxTrigger, lower.length) downTo 1) {
+            val start = lower.length - len
+            val v = index[lower.substring(start)] ?: continue
+            if (start == 0 || !lower[start - 1].isLetterOrDigit()) return start to v
+        }
+        return null
     }
 
     fun save(c: Context) {
         local(c).writeText(toCsv())
         runCatching { push(c) }
+        stamp = local(c).lastModified()
+        rebuild()
     }
 
     /** Merge by abbreviation (same abbreviation is overwritten). Returns number of rows read. */
@@ -59,7 +112,7 @@ object Store {
         for (n in incoming) {
             val ex = items.find { it.abbr == n.abbr }
             if (ex != null) {
-                ex.text = n.text; ex.group = n.group
+                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger
             } else items.add(n)
         }
         save(c)

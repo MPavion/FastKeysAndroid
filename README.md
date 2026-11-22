@@ -20,14 +20,35 @@ Focus any text field. A faint square appears in your chosen corner. Swipe diagon
 from it to open the picker. Tap a snippet to insert it. Tap outside or the cross to close.
 Password fields are ignored.
 
+## Typed triggers and numbered choices
+Every snippet can have a trigger (the old FastKeys abbreviation). While you type:
+- A trigger shared by several snippets (e.g. `zmob`, 8 phone formats) shows a numbered list above
+  the keyboard. Type the digit straight after it (`zmob3`) or tap a row.
+- A trigger with one snippet expands when you type a space or punctuation after it
+  (switch off in the app: "Auto-expand single triggers on space").
+- Triggers match whole words, case-insensitively, so `afaik` inside another word is left alone.
+- To make your own set of choices, give several snippets the same trigger.
+- If your triggers carry a prefix from another tool (such as `z` on the desktop), use
+  "Remove prefix from all triggers" in the app.
+Typing events are read locally by the accessibility service and never leave the phone.
+
 ## CSV format
 ```
-abbreviation,expansion,group
-sig,"Kind regards,
-Martin",Email
-addr,"1 Example Street, Southport",Personal
+abbreviation,expansion,group,trigger
+Sign-off,"Kind regards,
+Martin",Email,zsig
+Home address,"1 Example Street, Southport",Personal,zaddr
 ```
-Header row optional. Multi-line text must be in quotes. Import merges by abbreviation.
+`abbreviation` is the display name. Header row and the `trigger` column are optional. Multi-line text must be in quotes. Import merges by abbreviation.
+
+## Importing from FastKeys
+`tools/convert_fastkeys.py` converts a FastKeys `.fdb` export and `.fkp` phrase files to CSV:
+
+```
+python3 -I tools/convert_fastkeys.py --fdb "Team Sharing Texts.fdb" --out out
+```
+
+Add `--strip-prefix z` to drop a trigger prefix. Credentials and government/tax IDs are skipped.
 
 ## Sync
 "Choose sync folder" mirrors `snippets.csv` into any folder (Syncthing, Google Drive, Dropbox).
@@ -35,7 +56,10 @@ Newer file wins when the app or picker loads; every save writes the file back.
 On Windows, point the other end of the same synced folder at a converter from your
 FastKeys export, or edit the CSV directly.
 
-## Known limits (v0.1)
+## Known limits
 - No search box yet (the overlay cannot take keyboard focus without stealing it from the field).
 - Fields that block ACTION_SET_TEXT fall back to clipboard paste.
-- No abbreviation auto-expansion while typing yet.
+- Typed triggers use accessibility text events; a few apps (some games, terminals, custom editors)
+  do not report text and will not expand.
+- Replacing text resets rich-text styling inside the field being edited.
+- Digit picks only work for a trigger with 2 to 9 variants; more than 9 are tap-only.
