@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snippet Popup</string>
+    <string name="service_desc">Shows a snippet picker when you swipe in from a screen corner while a text field is focused, and inserts the chosen text into that field.</string>
+</resources>
