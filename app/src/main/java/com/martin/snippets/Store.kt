@@ -33,6 +33,9 @@ object Store {
     /** Side of the edge tab: 0 = left, 1 = right. */
     fun edgeSide(c: Context): Int = prefs(c).getInt("edge_side", 1)
     fun setEdgeSide(c: Context, v: Int) = prefs(c).edit().putInt("edge_side", v).apply()
+    /** Saved vertical position (px from top) of the edge tab; -1 = default. */
+    fun edgeY(c: Context): Int = prefs(c).getInt("edge_y", -1)
+    fun setEdgeY(c: Context, v: Int) = prefs(c).edit().putInt("edge_y", v).apply()
     /** What the corner swipe opens: false = compact list, true = full-screen search. */
     fun cornerFull(c: Context): Boolean = prefs(c).getBoolean("corner_full", false)
     fun setCornerFull(c: Context, v: Boolean) = prefs(c).edit().putBoolean("corner_full", v).apply()
