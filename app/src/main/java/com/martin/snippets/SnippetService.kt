@@ -23,6 +23,8 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import kotlin.math.hypot
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -272,43 +274,85 @@ class SnippetService : AccessibilityService() {
 
     // ===== corner swipe trigger =============================================================
 
+    private fun realMetrics(): DisplayMetrics {
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm
+    }
+
+    private val ui by lazy { Handler(mainLooper) }
+
+    /** Corner square: swipe inward to open; touch and hold, then drag, to move it to another corner. */
     @SuppressLint("ClickableViewAccessibility")
     private fun showCornerView() {
         val corner = Store.corner(this)
         if (trigger != null && triggerCorner == corner) return
         hideCornerView()
 
+        val size = px(48)
         val v = View(this)
         v.background = GradientDrawable().apply {
             setColor(Color.argb(50, 120, 120, 120))
             cornerRadius = px(10).toFloat()
         }
-
-        var sx = 0f
-        var sy = 0f
-        var fired = false
-        v.setOnTouchListener { _, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx = ev.rawX; sy = ev.rawY; fired = false }
-                MotionEvent.ACTION_MOVE -> if (!fired) {
-                    val dx = ev.rawX - sx
-                    val dy = ev.rawY - sy
-                    val right = corner == 1 || corner == 3
-                    val bottom = corner >= 2
-                    val inX = if (right) -dx else dx
-                    val inY = if (bottom) -dy else dy
-                    if (inX + inY > px(56)) { fired = true; openFromCorner() }
-                }
-            }
-            true
-        }
-
         val lp = WindowManager.LayoutParams(
-            px(48), px(48),
+            size, size,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = cornerGravity(corner) }
+
+        var sx = 0f
+        var sy = 0f
+        var fired = false
+        var dragging = false
+        val longPress = Runnable {
+            dragging = true
+            fired = true
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            v.alpha = 0.9f
+            lp.gravity = Gravity.TOP or Gravity.LEFT
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            runCatching { wm.updateViewLayout(v, lp) }
+        }
+        v.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY; fired = false; dragging = false
+                    ui.postDelayed(longPress, 450)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        lp.x = (ev.rawX - size / 2).toInt()
+                        lp.y = (ev.rawY - size / 2).toInt()
+                        runCatching { wm.updateViewLayout(v, lp) }
+                    } else if (!fired) {
+                        val dx = ev.rawX - sx
+                        val dy = ev.rawY - sy
+                        if (hypot(dx, dy) > px(10)) ui.removeCallbacks(longPress)
+                        val right = corner == 1 || corner == 3
+                        val bottom = corner >= 2
+                        val inX = if (right) -dx else dx
+                        val inY = if (bottom) -dy else dy
+                        if (inX + inY > px(56)) { fired = true; openFromCorner() }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(longPress)
+                    if (dragging) {
+                        dragging = false
+                        val dm = realMetrics()
+                        val r = ev.rawX > dm.widthPixels / 2f
+                        val b = ev.rawY > dm.heightPixels / 2f
+                        Store.setCorner(this, (if (b) 2 else 0) + (if (r) 1 else 0))
+                        ui.post { hideCornerView(); showCornerView() }
+                    }
+                }
+            }
+            true
+        }
 
         runCatching { wm.addView(v, lp) }.onSuccess {
             trigger = v
@@ -334,12 +378,18 @@ class SnippetService : AccessibilityService() {
 
     // ===== edge tab: swipe inward from the screen edge to open full-screen search ===========
 
+    /** Edge tab: swipe inward to open search; touch and hold, then drag, to move it (snaps to the nearest edge). */
     @SuppressLint("ClickableViewAccessibility")
     private fun showEdgeTab() {
         val side = Store.edgeSide(this)
         if (edgeTab != null && edgeKey == side) return
         hideEdgeTab()
         val right = side == 1
+        val w = px(36)
+        val h = px(110)
+        val dm = realMetrics()
+        val y0 = Store.edgeY(this).let { if (it < 0) (dm.heightPixels * 0.35f).toInt() else it }
+            .coerceIn(0, maxOf(0, dm.heightPixels - h))
         val v = TextView(this).apply {
             text = if (right) "‹" else "›"   // single angle quote pointing inward
             textSize = 22f
@@ -352,28 +402,57 @@ class SnippetService : AccessibilityService() {
                 else floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
             }
         }
-        var sx = 0f
-        var fired = false
-        v.setOnTouchListener { _, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx = ev.rawX; fired = false }
-                MotionEvent.ACTION_MOVE -> if (!fired) {
-                    val inward = if (right) sx - ev.rawX else ev.rawX - sx
-                    if (inward > px(40)) { fired = true; openFull() }
-                }
-            }
-            true
-        }
-        val w = px(36)
-        val h = px(110)
         val lp = WindowManager.LayoutParams(
             w, h,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = (if (right) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
-            y = -px(100)
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = if (right) dm.widthPixels - w else 0
+            y = y0
+        }
+
+        var sx = 0f
+        var sy = 0f
+        var fired = false
+        var dragging = false
+        val longPress = Runnable {
+            dragging = true
+            fired = true
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            v.alpha = 0.9f
+        }
+        v.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = ev.rawX; sy = ev.rawY; fired = false; dragging = false
+                    ui.postDelayed(longPress, 450)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        lp.x = (ev.rawX - w / 2).toInt().coerceIn(0, dm.widthPixels - w)
+                        lp.y = (ev.rawY - h / 2).toInt().coerceIn(0, dm.heightPixels - h)
+                        runCatching { wm.updateViewLayout(v, lp) }
+                    } else if (!fired) {
+                        if (hypot(ev.rawX - sx, ev.rawY - sy) > px(10)) ui.removeCallbacks(longPress)
+                        val inward = if (right) sx - ev.rawX else ev.rawX - sx
+                        if (inward > px(40)) { fired = true; openFull() }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    ui.removeCallbacks(longPress)
+                    if (dragging) {
+                        dragging = false
+                        Store.setEdgeSide(this, if (ev.rawX < dm.widthPixels / 2f) 0 else 1)
+                        Store.setEdgeY(this, lp.y)
+                        ui.post { hideEdgeTab(); showEdgeTab() }
+                    }
+                }
+            }
+            true
         }
         runCatching { wm.addView(v, lp) }.onSuccess {
             edgeTab = v
@@ -459,6 +538,13 @@ class SnippetService : AccessibilityService() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "⚙"   // gear: open the app's settings
+            textSize = 24f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(16), px(8), px(8), px(8))
+            setOnClickListener { openSettings() }
+        })
         header.addView(TextView(this).apply {
             text = "✕"
             textSize = 22f
@@ -606,6 +692,13 @@ class SnippetService : AccessibilityService() {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
         header.addView(TextView(this).apply {
+            text = "⚙"
+            textSize = 20f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(12), 0, px(4), 0)
+            setOnClickListener { openSettings() }
+        })
+        header.addView(TextView(this).apply {
             text = "✕"
             textSize = 18f
             setTextColor(Color.DKGRAY)
@@ -696,6 +789,11 @@ class SnippetService : AccessibilityService() {
             x = px(8); y = px(8)
         }
         runCatching { wm.addView(root, lp) }.onSuccess { panel = root }
+    }
+
+    private fun openSettings() {
+        hideFull(); hidePanel(); hideBar()
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun hidePanel() {
