@@ -4,29 +4,50 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    private lateinit var status: TextView
-    private lateinit var syncInfo: TextView
+    // palette
+    private val primary = Color.rgb(63, 81, 181)
+    private val bg = Color.rgb(243, 244, 248)
+    private val ink = Color.rgb(27, 31, 42)
+    private val sub = Color.rgb(107, 114, 128)
+    private val line = Color.rgb(237, 238, 242)
+    private val ok = Color.rgb(46, 125, 50)
+    private val bad = Color.rgb(198, 40, 40)
+
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var statusHint: TextView
+    private lateinit var enableBtn: Button
+    private lateinit var modeVal: TextView
+    private lateinit var sideVal: TextView
+    private lateinit var cornerVal: TextView
+    private lateinit var cornerOpenVal: TextView
+    private lateinit var typingSwitch: Switch
+    private lateinit var autoSwitch: Switch
+    private lateinit var syncVal: TextView
+    private lateinit var countLabel: TextView
     private lateinit var list: LinearLayout
-    private lateinit var typingBtn: Button
-    private lateinit var autoBtn: Button
-    private lateinit var modeBtn: Button
-    private lateinit var sideBtn: Button
-    private lateinit var cornerPanelBtn: Button
+    private lateinit var search: EditText
 
     private val reqImport = 1
     private val reqExport = 2
@@ -34,37 +55,114 @@ class MainActivity : Activity() {
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun round(color: Int, r: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = px(r).toFloat()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(16), px(16), px(16))
-        }
-        status = TextView(this).apply { textSize = 15f }
-        syncInfo = TextView(this).apply { setTextColor(Color.GRAY) }
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        @Suppress("DEPRECATION")
+        window.statusBarColor = primary
 
-        box.addView(status)
-        box.addView(btn("Enable service (Accessibility settings)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+
+        // header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(primary)
+            setPadding(px(20), px(18), px(20), px(20))
+        }
+        header.addView(TextView(this).apply {
+            text = "Snippet Popup"
+            textSize = 24f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
         })
-        modeBtn = btn("") { pickMode() }
-        sideBtn = btn("") { pickSide() }
-        cornerPanelBtn = btn("") { Store.setCornerFull(this, !Store.cornerFull(this)); refresh() }
-        box.addView(modeBtn)
-        box.addView(btn("Swipe corner…") { pickCorner() })
-        box.addView(sideBtn)
-        box.addView(cornerPanelBtn)
-        box.addView(btn("Add snippet") { edit(null) })
-        box.addView(btn("Remove prefix from all triggers…") { stripPrefix() })
-        box.addView(btn("Import CSV") {
+        header.addView(TextView(this).apply {
+            text = "Your text snippets, one swipe away in any app"
+            textSize = 13f
+            setTextColor(Color.argb(200, 255, 255, 255))
+        })
+        root.addView(header)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(16), px(16), px(16), px(32))
+        }
+
+        // ---- status card
+        val status = card()
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(16), px(16), px(16), px(8))
+        }
+        statusDot = View(this)
+        statusRow.addView(statusDot, LinearLayout.LayoutParams(px(12), px(12)).apply { rightMargin = px(12) })
+        statusText = TextView(this).apply {
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ink)
+        }
+        statusRow.addView(statusText)
+        status.addView(statusRow)
+        statusHint = TextView(this).apply {
+            textSize = 13f
+            setTextColor(sub)
+            setPadding(px(16), 0, px(16), px(12))
+        }
+        status.addView(statusHint)
+        enableBtn = primaryButton("Turn on in Accessibility settings") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        status.addView(enableBtn, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(px(16), 0, px(16), px(16))
+        })
+        body.addView(status)
+
+        // ---- triggers
+        body.addView(sectionLabel("TRIGGERS"))
+        val trig = card()
+        modeVal = valueRow(trig, "Swipe trigger") { pickMode() }
+        trig.addView(divider())
+        sideVal = valueRow(trig, "Edge tab side") { pickSide() }
+        trig.addView(divider())
+        cornerVal = valueRow(trig, "Corner square") { pickCorner() }
+        trig.addView(divider())
+        cornerOpenVal = valueRow(trig, "Corner swipe opens") { pickCornerOpens() }
+        body.addView(trig)
+        body.addView(note("Tip: touch and hold the tab or square, then drag to move it."))
+
+        // ---- typing
+        body.addView(sectionLabel("TYPING"))
+        val typing = card()
+        typingSwitch = switchRow(
+            typing, "Typed-trigger suggestions",
+            "Show numbered choices while you type a trigger"
+        ) { Store.setTyping(this, it) }
+        typing.addView(divider())
+        autoSwitch = switchRow(
+            typing, "Auto-expand on space",
+            "Expand a single-match trigger when you type a space or punctuation"
+        ) { Store.setAutoExpand(this, it) }
+        body.addView(typing)
+
+        // ---- data
+        body.addView(sectionLabel("DATA"))
+        val data = card()
+        actionRow(data, "Import CSV") {
             startActivityForResult(
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
                 }, reqImport
             )
-        })
-        box.addView(btn("Export CSV") {
+        }
+        data.addView(divider())
+        actionRow(data, "Export CSV") {
             startActivityForResult(
                 Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -72,8 +170,9 @@ class MainActivity : Activity() {
                     putExtra(Intent.EXTRA_TITLE, Store.FILE)
                 }, reqExport
             )
-        })
-        box.addView(btn("Choose sync folder") {
+        }
+        data.addView(divider())
+        syncVal = valueRow(data, "Sync folder") {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                 addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -81,19 +180,37 @@ class MainActivity : Activity() {
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 )
             }, reqTree)
+        }
+        data.addView(divider())
+        actionRow(data, "Remove prefix from all triggers…") { stripPrefix() }
+        body.addView(data)
+
+        // ---- snippets
+        countLabel = sectionLabel("SNIPPETS")
+        body.addView(countLabel)
+        body.addView(primaryButton("+  Add snippet") { edit(null) }, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = px(10)
         })
-        typingBtn = btn("") { Store.setTyping(this, !Store.typing(this)); refresh() }
-        autoBtn = btn("") { Store.setAutoExpand(this, !Store.autoExpand(this)); refresh() }
-        box.addView(typingBtn)
-        box.addView(autoBtn)
-        box.addView(syncInfo)
-        box.addView(TextView(this).apply {
-            text = "Snippets"
-            textSize = 18f
-            setPadding(0, px(16), 0, px(4))
+        search = EditText(this).apply {
+            hint = "Search your snippets"
+            setSingleLine()
+            textSize = 15f
+            setTextColor(ink)
+            setHintTextColor(sub)
+            background = round(Color.WHITE, 12)
+            setPadding(px(14), px(12), px(14), px(12))
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { renderList() }
+            override fun afterTextChanged(s: Editable?) {}
         })
-        box.addView(list)
-        setContentView(ScrollView(this).apply { addView(box) })
+        body.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(list)
+
+        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
     }
 
     override fun onResume() {
@@ -102,11 +219,113 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
+    // ===== small UI builders ================================================================
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = round(Color.WHITE, 16)
+        elevation = px(1).toFloat()
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
+    }
+
+    private fun sectionLabel(t: String) = TextView(this).apply {
+        text = t
+        textSize = 12f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(sub)
+        letterSpacing = 0.08f
+        setPadding(px(6), px(18), 0, px(8))
+    }
+
+    private fun note(t: String) = TextView(this).apply {
+        text = t
+        textSize = 12f
+        setTextColor(sub)
+        setPadding(px(6), px(2), px(6), 0)
+    }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(line)
+        layoutParams = LinearLayout.LayoutParams(-1, px(1)).apply { leftMargin = px(16) }
+    }
+
+    private fun primaryButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         isAllCaps = false
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        background = round(primary, 12)
+        stateListAnimator = null
         setOnClickListener { onClick() }
     }
+
+    private fun tappable(v: View, onClick: () -> Unit) {
+        val ta = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        v.foreground = ta.getDrawable(0)
+        ta.recycle()
+        v.isClickable = true
+        v.setOnClickListener { onClick() }
+    }
+
+    private fun rowBase() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(16), px(14), px(16), px(14))
+    }
+
+    private fun titleView(t: String) = TextView(this).apply {
+        text = t
+        textSize = 16f
+        setTextColor(ink)
+    }
+
+    /** A row with the title on the left and the current value on the right. Returns the value view. */
+    private fun valueRow(parent: LinearLayout, title: String, onClick: () -> Unit): TextView {
+        val r = rowBase()
+        r.addView(titleView(title), LinearLayout.LayoutParams(0, -2, 1f))
+        val v = TextView(this).apply {
+            textSize = 14f
+            setTextColor(primary)
+            gravity = Gravity.END
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        r.addView(v, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(12) })
+        tappable(r, onClick)
+        parent.addView(r)
+        return v
+    }
+
+    private fun actionRow(parent: LinearLayout, title: String, onClick: () -> Unit) {
+        val r = rowBase()
+        r.addView(titleView(title), LinearLayout.LayoutParams(0, -2, 1f))
+        r.addView(TextView(this).apply { text = "›"; textSize = 20f; setTextColor(sub) })
+        tappable(r, onClick)
+        parent.addView(r)
+    }
+
+    private fun switchRow(parent: LinearLayout, title: String, desc: String, onChange: (Boolean) -> Unit): Switch {
+        val r = rowBase()
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(titleView(title))
+        col.addView(TextView(this).apply { text = desc; textSize = 12f; setTextColor(sub) })
+        r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        val sw = Switch(this)
+        r.addView(sw)
+        sw.setOnCheckedChangeListener { _, on -> onChange(on) }
+        parent.addView(r)
+        return sw
+    }
+
+    private fun pill(t: String, fg: Int, bgc: Int) = TextView(this).apply {
+        text = t
+        textSize = 12f
+        setTextColor(fg)
+        background = round(bgc, 10)
+        setPadding(px(8), px(2), px(8), px(2))
+    }
+
+    // ===== state ============================================================================
 
     private fun serviceEnabled(): Boolean {
         val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
@@ -114,43 +333,85 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val names = arrayOf("top left", "top right", "bottom left", "bottom right")
-        status.text = (if (serviceEnabled()) "Service is ON." else "Service is OFF.") +
-            " Swipe in from the ${names[Store.corner(this)]} corner or the edge tab while a text field is focused."
-        val modes = arrayOf("corner only", "edge tab only", "corner + edge tab")
-        modeBtn.text = "Swipe triggers: " + modes[Store.triggerMode(this)]
-        sideBtn.text = "Edge tab side: " + if (Store.edgeSide(this) == 1) "right" else "left"
-        cornerPanelBtn.text = "Corner swipe opens: " + if (Store.cornerFull(this)) "full-screen search" else "compact list"
-        typingBtn.text = "Typed-trigger suggestions: " + if (Store.typing(this)) "ON" else "OFF"
-        autoBtn.text = "Auto-expand single triggers on space: " + if (Store.autoExpand(this)) "ON" else "OFF"
-        syncInfo.text = Store.syncUri(this)?.let { "Syncing ${Store.FILE} with the chosen folder." }
-            ?: "No sync folder chosen (local only)."
-
-        list.removeAllViews()
-        if (Store.items.isEmpty()) {
-            list.addView(TextView(this).apply { text = "No snippets yet." })
+        val on = serviceEnabled()
+        statusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (on) ok else bad)
         }
-        Store.items.forEach { s ->
-            val row = LinearLayout(this).apply {
+        statusText.text = if (on) "Snippet Popup is on" else "Snippet Popup is off"
+        statusHint.text = if (on) "Tap into any text field, then swipe in from the tab or square."
+        else "Turn it on in Accessibility settings. If the switch is greyed out: Settings, Apps, Snippet Popup, ⋮ menu, Allow restricted settings."
+        enableBtn.visibility = if (on) View.GONE else View.VISIBLE
+
+        val modes = arrayOf("Corner square only", "Edge tab only", "Corner + edge tab")
+        val corners = arrayOf("Top left", "Top right", "Bottom left", "Bottom right")
+        modeVal.text = modes[Store.triggerMode(this)]
+        sideVal.text = if (Store.edgeSide(this) == 1) "Right" else "Left"
+        cornerVal.text = corners[Store.corner(this)]
+        cornerOpenVal.text = if (Store.cornerFull(this)) "Full-screen search" else "Compact list"
+        syncVal.text = if (Store.syncUri(this) != null) "Syncing" else "Not set"
+
+        typingSwitch.isChecked = Store.typing(this)
+        autoSwitch.isChecked = Store.autoExpand(this)
+        renderList()
+    }
+
+    private fun renderList() {
+        val q = search.text.toString().trim().lowercase()
+        val shown = Store.items.filter {
+            q.isEmpty() || (it.abbr + " " + it.trigger + " " + it.group).lowercase().contains(q)
+        }
+        countLabel.text = "SNIPPETS  ·  ${Store.items.size}"
+        list.removeAllViews()
+        if (shown.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = if (Store.items.isEmpty()) "No snippets yet. Import a CSV or add one." else "Nothing matches."
+                textSize = 14f
+                setTextColor(sub)
+                setPadding(px(6), px(8), px(6), px(8))
+            })
+            return
+        }
+        shown.forEach { s ->
+            val c = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, px(8), 0, px(8))
-                setOnClickListener { edit(s) }
+                background = round(Color.WHITE, 14)
+                setPadding(px(14), px(12), px(14), px(12))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
             }
-            row.addView(TextView(this).apply {
-                text = s.abbr +
-                    (if (s.trigger.isBlank()) "" else "  [${s.trigger}]") +
-                    (if (s.group.isBlank()) "" else "  ·  ${s.group}")
-                textSize = 16f
-                setTextColor(Color.BLACK)
+            c.addView(TextView(this).apply {
+                text = if (s.abbr.isBlank()) "(no name)" else s.abbr
+                textSize = 15f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ink)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             })
-            row.addView(TextView(this).apply {
+            if (s.trigger.isNotBlank() || s.group.isNotBlank()) {
+                val pills = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, px(4), 0, px(2))
+                }
+                if (s.trigger.isNotBlank()) pills.addView(
+                    pill(s.trigger, primary, Color.rgb(232, 235, 250)),
+                    LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
+                )
+                if (s.group.isNotBlank()) pills.addView(pill(s.group, sub, Color.rgb(238, 239, 243)))
+                c.addView(pills)
+            }
+            c.addView(TextView(this).apply {
                 text = s.text.replace("\n", " ")
+                textSize = 13f
+                setTextColor(sub)
                 maxLines = 2
-                setTextColor(Color.GRAY)
+                ellipsize = TextUtils.TruncateAt.END
             })
-            list.addView(row)
+            tappable(c) { edit(s) }
+            list.addView(c)
         }
     }
+
+    // ===== dialogs ==========================================================================
 
     private fun stripPrefix() {
         val et = EditText(this).apply { setText("z"); setSingleLine() }
@@ -186,8 +447,8 @@ class MainActivity : Activity() {
 
     private fun pickMode() {
         AlertDialog.Builder(this)
-            .setTitle("Swipe triggers")
-            .setItems(arrayOf("Corner only", "Edge tab only (full-screen search)", "Both")) { _, i ->
+            .setTitle("Swipe trigger")
+            .setItems(arrayOf("Corner square only", "Edge tab only", "Corner + edge tab")) { _, i ->
                 Store.setTriggerMode(this, i); refresh()
             }.show()
     }
@@ -196,20 +457,28 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Edge tab side")
             .setItems(arrayOf("Left", "Right")) { _, i ->
-                Store.setEdgeSide(this, i); refresh()
+                Store.setEdgeSide(this, i); Store.setEdgeY(this, -1); refresh()
             }.show()
     }
 
     private fun pickCorner() {
         AlertDialog.Builder(this)
-            .setTitle("Swipe in from")
+            .setTitle("Corner square position")
             .setItems(arrayOf("Top left", "Top right", "Bottom left", "Bottom right")) { _, i ->
                 Store.setCorner(this, i); refresh()
             }.show()
     }
 
+    private fun pickCornerOpens() {
+        AlertDialog.Builder(this)
+            .setTitle("Corner swipe opens")
+            .setItems(arrayOf("Compact list", "Full-screen search")) { _, i ->
+                Store.setCornerFull(this, i == 1); refresh()
+            }.show()
+    }
+
     private fun edit(s: Snippet?) {
-        val ab = EditText(this).apply { hint = "Abbreviation / name"; setText(s?.abbr ?: "") }
+        val ab = EditText(this).apply { hint = "Name"; setText(s?.abbr ?: "") }
         val gr = EditText(this).apply { hint = "Group (optional)"; setText(s?.group ?: "") }
         val tr = EditText(this).apply {
             hint = "Trigger to type (optional; same trigger on several snippets = numbered choices)"
