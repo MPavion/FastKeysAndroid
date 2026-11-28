@@ -24,6 +24,9 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var typingBtn: Button
     private lateinit var autoBtn: Button
+    private lateinit var modeBtn: Button
+    private lateinit var sideBtn: Button
+    private lateinit var cornerPanelBtn: Button
 
     private val reqImport = 1
     private val reqExport = 2
@@ -45,7 +48,13 @@ class MainActivity : Activity() {
         box.addView(btn("Enable service (Accessibility settings)") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        modeBtn = btn("") { pickMode() }
+        sideBtn = btn("") { pickSide() }
+        cornerPanelBtn = btn("") { Store.setCornerFull(this, !Store.cornerFull(this)); refresh() }
+        box.addView(modeBtn)
         box.addView(btn("Swipe corner…") { pickCorner() })
+        box.addView(sideBtn)
+        box.addView(cornerPanelBtn)
         box.addView(btn("Add snippet") { edit(null) })
         box.addView(btn("Remove prefix from all triggers…") { stripPrefix() })
         box.addView(btn("Import CSV") {
@@ -107,7 +116,11 @@ class MainActivity : Activity() {
     private fun refresh() {
         val names = arrayOf("top left", "top right", "bottom left", "bottom right")
         status.text = (if (serviceEnabled()) "Service is ON." else "Service is OFF.") +
-            " Swipe in from the ${names[Store.corner(this)]} corner while a text field is focused."
+            " Swipe in from the ${names[Store.corner(this)]} corner or the edge tab while a text field is focused."
+        val modes = arrayOf("corner only", "edge tab only", "corner + edge tab")
+        modeBtn.text = "Swipe triggers: " + modes[Store.triggerMode(this)]
+        sideBtn.text = "Edge tab side: " + if (Store.edgeSide(this) == 1) "right" else "left"
+        cornerPanelBtn.text = "Corner swipe opens: " + if (Store.cornerFull(this)) "full-screen search" else "compact list"
         typingBtn.text = "Typed-trigger suggestions: " + if (Store.typing(this)) "ON" else "OFF"
         autoBtn.text = "Auto-expand single triggers on space: " + if (Store.autoExpand(this)) "ON" else "OFF"
         syncInfo.text = Store.syncUri(this)?.let { "Syncing ${Store.FILE} with the chosen folder." }
@@ -169,6 +182,22 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun pickMode() {
+        AlertDialog.Builder(this)
+            .setTitle("Swipe triggers")
+            .setItems(arrayOf("Corner only", "Edge tab only (full-screen search)", "Both")) { _, i ->
+                Store.setTriggerMode(this, i); refresh()
+            }.show()
+    }
+
+    private fun pickSide() {
+        AlertDialog.Builder(this)
+            .setTitle("Edge tab side")
+            .setItems(arrayOf("Left", "Right")) { _, i ->
+                Store.setEdgeSide(this, i); refresh()
+            }.show()
     }
 
     private fun pickCorner() {

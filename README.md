@@ -1,6 +1,6 @@
 # Snippet Popup
 
-Swipe in from a screen corner while typing, pick a snippet, and it is inserted at the cursor.
+Swipe in from a screen corner or edge tab while typing, pick a snippet, and it is inserted at the cursor.
 Works with any keyboard (including patched Gboard). No keyboard replacement.
 
 ## Build
@@ -19,6 +19,15 @@ Works with any keyboard (including patched Gboard). No keyboard replacement.
 Focus any text field. A faint square appears in your chosen corner. Swipe diagonally inward
 from it to open the picker. Tap a snippet to insert it. Tap outside or the cross to close.
 Password fields are ignored.
+
+## Edge tab and full-screen search
+A small tab sits on the screen edge (right by default) while a text field is focused. Swipe it inward
+to open a full-screen search with its own keyboard. Type to filter by trigger, name, group or text;
+tap a result and it is inserted at the cursor where you left off. Back or the cross closes it.
+In the app you can show the corner square, the edge tab, or both, pick the edge side, and choose
+whether the corner swipe opens the compact list or the full-screen search.
+If Android's back gesture grabs the tab, touch it nearer the middle of the strip, or switch the edge
+side; on gesture navigation the tab asks Android to leave its area alone.
 
 ## Typed triggers and numbered choices
 Every snippet can have a trigger (the old FastKeys abbreviation). While you type:
@@ -57,8 +66,8 @@ On Windows, point the other end of the same synced folder at a converter from yo
 FastKeys export, or edit the CSV directly.
 
 ## Known limits
-- No search box yet (the overlay cannot take keyboard focus without stealing it from the field).
 - Fields that block ACTION_SET_TEXT fall back to clipboard paste.
+- After a full-screen search pick, some apps will not take focus back; the text is then pasted via the clipboard.
 - Typed triggers use accessibility text events; a few apps (some games, terminals, custom editors)
   do not report text and will not expand.
 - Replacing text resets rich-text styling inside the field being edited.

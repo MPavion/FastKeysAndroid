@@ -27,6 +27,16 @@ object Store {
     /** 0 = top left, 1 = top right, 2 = bottom left, 3 = bottom right */
     fun corner(c: Context): Int = prefs(c).getInt("corner", 1)
     fun setCorner(c: Context, v: Int) = prefs(c).edit().putInt("corner", v).apply()
+    /** Which swipe triggers are shown: 0 = corner only, 1 = edge tab only, 2 = both. */
+    fun triggerMode(c: Context): Int = prefs(c).getInt("trigger_mode", 2)
+    fun setTriggerMode(c: Context, v: Int) = prefs(c).edit().putInt("trigger_mode", v).apply()
+    /** Side of the edge tab: 0 = left, 1 = right. */
+    fun edgeSide(c: Context): Int = prefs(c).getInt("edge_side", 1)
+    fun setEdgeSide(c: Context, v: Int) = prefs(c).edit().putInt("edge_side", v).apply()
+    /** What the corner swipe opens: false = compact list, true = full-screen search. */
+    fun cornerFull(c: Context): Boolean = prefs(c).getBoolean("corner_full", false)
+    fun setCornerFull(c: Context, v: Boolean) = prefs(c).edit().putBoolean("corner_full", v).apply()
+
     fun syncUri(c: Context): String? = prefs(c).getString("sync_uri", null)
     fun setSyncUri(c: Context, v: String?) = prefs(c).edit().putString("sync_uri", v).apply()
 

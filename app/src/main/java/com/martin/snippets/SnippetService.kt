@@ -9,6 +9,15 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Handler
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -32,6 +41,10 @@ class SnippetService : AccessibilityService() {
     // corner swipe trigger + picker panel
     private var trigger: View? = null
     private var triggerCorner = -1
+    private var edgeTab: View? = null
+    private var edgeKey = -1
+    private var fullPanel: View? = null
+    private var fullPkg = ""
     private var panel: View? = null
 
     // typed-trigger suggestion bar
@@ -51,11 +64,19 @@ class SnippetService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        hidePanel(); hideTrigger(); hideBar()
+        hidePanel(); hideFull(); hideTrigger(); hideBar()
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (fullPanel != null) {
+            // close the full-screen search if the user leaves for another app (Home, app switch)
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                val p = event.packageName?.toString()
+                if (p != null && p != packageName && p != fullPkg && p != imePkg()) hideFull()
+            }
+            return
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> { onTyped(event); return }
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
@@ -252,10 +273,10 @@ class SnippetService : AccessibilityService() {
     // ===== corner swipe trigger =============================================================
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun showTrigger() {
+    private fun showCornerView() {
         val corner = Store.corner(this)
         if (trigger != null && triggerCorner == corner) return
-        hideTrigger()
+        hideCornerView()
 
         val v = View(this)
         v.background = GradientDrawable().apply {
@@ -276,7 +297,7 @@ class SnippetService : AccessibilityService() {
                     val bottom = corner >= 2
                     val inX = if (right) -dx else dx
                     val inY = if (bottom) -dy else dy
-                    if (inX + inY > px(56)) { fired = true; openPanel() }
+                    if (inX + inY > px(56)) { fired = true; openFromCorner() }
                 }
             }
             true
@@ -295,10 +316,256 @@ class SnippetService : AccessibilityService() {
         }
     }
 
-    private fun hideTrigger() {
+    private fun hideCornerView() {
         trigger?.let { runCatching { wm.removeView(it) } }
         trigger = null
         triggerCorner = -1
+    }
+
+    private fun showTrigger() {
+        val mode = Store.triggerMode(this)
+        if (mode == 1) hideCornerView() else showCornerView()
+        if (mode == 0) hideEdgeTab() else showEdgeTab()
+    }
+
+    private fun hideTrigger() { hideCornerView(); hideEdgeTab() }
+
+    private fun openFromCorner() { if (Store.cornerFull(this)) openFull() else openPanel() }
+
+    // ===== edge tab: swipe inward from the screen edge to open full-screen search ===========
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showEdgeTab() {
+        val side = Store.edgeSide(this)
+        if (edgeTab != null && edgeKey == side) return
+        hideEdgeTab()
+        val right = side == 1
+        val v = TextView(this).apply {
+            text = if (right) "‹" else "›"   // single angle quote pointing inward
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.argb(160, 90, 90, 90))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(60, 120, 120, 120))
+                val r = px(12).toFloat()
+                cornerRadii = if (right) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+                else floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            }
+        }
+        var sx = 0f
+        var fired = false
+        v.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = ev.rawX; fired = false }
+                MotionEvent.ACTION_MOVE -> if (!fired) {
+                    val inward = if (right) sx - ev.rawX else ev.rawX - sx
+                    if (inward > px(40)) { fired = true; openFull() }
+                }
+            }
+            true
+        }
+        val w = px(36)
+        val h = px(110)
+        val lp = WindowManager.LayoutParams(
+            w, h,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = (if (right) Gravity.RIGHT else Gravity.LEFT) or Gravity.CENTER_VERTICAL
+            y = -px(100)
+        }
+        runCatching { wm.addView(v, lp) }.onSuccess {
+            edgeTab = v
+            edgeKey = side
+            // keep Android's back-swipe gesture from stealing touches on the tab (API 29+)
+            if (Build.VERSION.SDK_INT >= 29) v.post {
+                runCatching { v.systemGestureExclusionRects = listOf(Rect(0, 0, w, h)) }
+            }
+        }
+    }
+
+    private fun hideEdgeTab() {
+        edgeTab?.let { runCatching { wm.removeView(it) } }
+        edgeTab = null
+        edgeKey = -1
+    }
+
+    // ===== full-screen search ===============================================================
+
+    private fun imePkg(): String =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/') ?: ""
+
+    private fun matches(q: String): List<Snippet> {
+        val toks = q.lowercase().split(' ', '\n').filter { it.isNotEmpty() }
+        if (toks.isEmpty()) return Store.items.toList()
+        val first = toks[0]
+        fun score(s: Snippet): Int {
+            val t = s.trigger.lowercase()
+            val a = s.abbr.lowercase()
+            return when {
+                t == first -> 0
+                t.startsWith(first) -> 1
+                a.startsWith(first) -> 2
+                a.contains(first) -> 3
+                t.contains(first) -> 4
+                else -> 5
+            }
+        }
+        return Store.items
+            .filter { s ->
+                val hay = (s.trigger + " " + s.abbr + " " + s.group + " " + s.text).lowercase()
+                toks.all { hay.contains(it) }
+            }
+            .sortedBy { score(it) }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun openFull() {
+        val node = focusedEditable() ?: return
+        hidePanel(); hideBar(); hideFull()
+        Store.load(this)
+        val selStart = node.textSelectionStart
+        val selEnd = node.textSelectionEnd
+        fullPkg = node.packageName?.toString() ?: ""
+
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (e.action == KeyEvent.ACTION_UP) hideFull()
+                    return true
+                }
+                return super.dispatchKeyEvent(e)
+            }
+        }
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.WHITE)
+        root.setPadding(px(12), px(40), px(12), px(8))
+
+        val et = EditText(this).apply {
+            hint = "Type to search snippets"
+            setSingleLine()
+            textSize = 18f
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setTextColor(Color.BLACK)
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(TextView(this).apply {
+            text = "✕"
+            textSize = 22f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(16), px(8), px(8), px(8))
+            setOnClickListener { hideFull() }
+        })
+        root.addView(header)
+
+        var selected: String? = null
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+        })
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        lateinit var fill: () -> Unit
+        fun chip(label: String, group: String?) {
+            chips.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.BLACK)
+                setPadding(px(12), px(6), px(12), px(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(230, 230, 235))
+                    cornerRadius = px(14).toFloat()
+                }
+                setOnClickListener { selected = group; fill() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
+        }
+        chip("All", null)
+        Store.items.map { it.group }.filter { it.isNotBlank() }.distinct().sorted().forEach { chip(it, it) }
+
+        fill = {
+            list.removeAllViews()
+            val shown = matches(et.text.toString())
+                .filter { selected == null || it.group == selected }
+                .take(80)
+            if (shown.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = "No matching snippets."
+                    setPadding(px(4), px(16), px(4), px(16))
+                })
+            }
+            shown.forEach { s ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(8), px(12), px(8), px(12))
+                    setOnClickListener { pickFull(node, s, selStart, selEnd) }
+                }
+                row.addView(TextView(this).apply {
+                    text = s.abbr +
+                        (if (s.trigger.isBlank()) "" else "   [${s.trigger}]") +
+                        (if (s.group.isBlank()) "" else "   ·  ${s.group}")
+                    textSize = 16f
+                    setTextColor(Color.BLACK)
+                    setTypeface(typeface, Typeface.BOLD)
+                })
+                row.addView(TextView(this).apply {
+                    text = s.text.replace("\n", " ")
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(Color.GRAY)
+                })
+                list.addView(row)
+                list.addView(View(this).apply { setBackgroundColor(Color.rgb(235, 235, 235)) },
+                    LinearLayout.LayoutParams(-1, px(1)))
+            }
+        }
+        et.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { fill() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        fill()
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,   // focusable: takes the keyboard
+            PixelFormat.OPAQUE
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        }
+        runCatching { wm.addView(root, lp) }.onSuccess {
+            fullPanel = root
+            et.post {
+                et.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
+    private fun hideFull() {
+        fullPanel?.let {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(it.windowToken, 0)
+            runCatching { wm.removeView(it) }
+        }
+        fullPanel = null
+    }
+
+    /** Close the search, hand focus back to the original field, then insert at the old cursor. */
+    private fun pickFull(node: AccessibilityNodeInfo, s: Snippet, selStart: Int, selEnd: Int) {
+        hideFull()
+        Handler(mainLooper).postDelayed({
+            node.refresh()
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            insert(node, s.text, selStart, selEnd)
+        }, 300)
     }
 
     // ===== picker panel =====================================================================
@@ -431,11 +698,12 @@ class SnippetService : AccessibilityService() {
 
     // ===== insertion from the picker panel ==================================================
 
-    private fun insert(node: AccessibilityNodeInfo, snippet: String) {
+    private fun insert(node: AccessibilityNodeInfo, snippet: String, fs: Int = -1, fe: Int = -1) {
         node.refresh()
         val cur = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
         var s = node.textSelectionStart
         var e = node.textSelectionEnd
+        if (fs >= 0 && fe >= 0) { s = fs; e = fe }   // cursor saved before the search opened
         if (s < 0 || e < 0) { s = cur.length; e = cur.length }
         val a = minOf(s, e).coerceIn(0, cur.length)
         val b = maxOf(s, e).coerceIn(0, cur.length)
