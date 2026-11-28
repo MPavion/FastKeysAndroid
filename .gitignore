@@ -1,0 +1,9 @@
+
+# Added by the Nov 2026 security review: keep secrets, data and build output out of git
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+.idea/
+captures/
