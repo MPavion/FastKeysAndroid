@@ -397,6 +397,13 @@ class SnippetService : AccessibilityService() {
         Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.substringBefore('/') ?: ""
 
+    /** First sentence of the snippet (first line, up to the first . ! ?), capped; searched instead of the whole body. */
+    private fun lead(s: Snippet): String {
+        val line = s.text.trimStart().lineSequence().firstOrNull() ?: ""
+        val end = line.indexOfFirst { it == '.' || it == '!' || it == '?' }
+        return (if (end >= 0) line.substring(0, end + 1) else line).take(100)
+    }
+
     private fun matches(q: String): List<Snippet> {
         val toks = q.lowercase().split(' ', '\n').filter { it.isNotEmpty() }
         if (toks.isEmpty()) return Store.items.toList()
@@ -415,7 +422,7 @@ class SnippetService : AccessibilityService() {
         }
         return Store.items
             .filter { s ->
-                val hay = (s.trigger + " " + s.abbr + " " + s.group + " " + s.text).lowercase()
+                val hay = (s.trigger + " " + s.abbr + " " + lead(s)).lowercase()
                 toks.all { hay.contains(it) }
             }
             .sortedBy { score(it) }
