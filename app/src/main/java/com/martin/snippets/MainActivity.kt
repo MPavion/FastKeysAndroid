@@ -264,6 +264,18 @@ class MainActivity : Activity() {
         countNote = note("")
         body.addView(countNote)
 
+        // ---- about
+        body.addView(sectionLabel("ABOUT"))
+        val aboutCard = card()
+        val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
+        valueRow(aboutCard, "Version") {}.text = ver
+        aboutCard.addView(divider())
+        valueRow(aboutCard, "Made by") {}.text = "Martin Pavion"
+        body.addView(aboutCard)
+        body.addView(note("A text expander for Android. Type a short trigger, or swipe in from the edge or corner, and pick a snippet to insert."))
+        body.addView(note("Privacy: everything stays on your phone. The app has no internet access and sends nothing anywhere. The accessibility service reads what you type only to match your triggers, and never stores it."))
+        body.addView(note("Not affiliated with FastKeys or its makers. FastKeys is a trademark of its owners."))
+
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         handlePrefill(intent)

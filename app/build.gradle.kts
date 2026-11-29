@@ -11,8 +11,8 @@ android {
         applicationId = "com.martin.snippets"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.14"
+        versionCode = 15
+        versionName = "0.15"
     }
 
     // Fixed signing key so every build installs over the last one (no uninstall needed).
