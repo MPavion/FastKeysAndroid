@@ -489,7 +489,7 @@ class SnippetService : AccessibilityService() {
         val longPress = Runnable {
             dragging = true
             fired = true
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            Haptics.pickup(this)
             v.alpha = 0.9f
             lp.gravity = Gravity.TOP or Gravity.LEFT
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -522,6 +522,7 @@ class SnippetService : AccessibilityService() {
                     ui.removeCallbacks(longPress)
                     if (dragging) {
                         dragging = false
+                        Haptics.drop(this)
                         val dm = realMetrics()
                         val r = ev.rawX > dm.widthPixels / 2f
                         val b = ev.rawY > dm.heightPixels / 2f
@@ -601,7 +602,7 @@ class SnippetService : AccessibilityService() {
         val longPress = Runnable {
             dragging = true
             fired = true
-            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            Haptics.pickup(this)
             v.alpha = 0.9f
         }
         v.setOnTouchListener { _, ev ->
@@ -625,6 +626,7 @@ class SnippetService : AccessibilityService() {
                     ui.removeCallbacks(longPress)
                     if (dragging) {
                         dragging = false
+                        Haptics.drop(this)
                         Store.setEdgeSide(this, if (ev.rawX < dm.widthPixels / 2f) 0 else 1)
                         Store.setEdgeY(this, lp.y)
                         ui.post { hideEdgeTab(); showEdgeTab() }
@@ -816,6 +818,7 @@ class SnippetService : AccessibilityService() {
         }
         runCatching { wm.addView(root, lp) }.onSuccess {
             fullPanel = root
+            Haptics.tick(this)
             et.post {
                 et.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
@@ -1220,7 +1223,7 @@ class SnippetService : AccessibilityService() {
             gravity = cornerGravity(corner)
             x = px(8); y = px(8)
         }
-        runCatching { wm.addView(root, lp) }.onSuccess { panel = root }
+        runCatching { wm.addView(root, lp) }.onSuccess { panel = root; Haptics.tick(this) }
     }
 
     private fun inGroup(g: String, sel: String?) =

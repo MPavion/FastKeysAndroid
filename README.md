@@ -54,6 +54,9 @@ trigger; `sensitive` (1) locks that snippet behind the PIN; `apps` limits it to 
 `[Label]` placeholders in a snippet open a small form before inserting. A field labelled Date or Time opens
 the Android date or time picker.
 
+## Haptic feedback
+A short buzz when the picker or app opens, and when you pick up and drop the edge tab or corner square. Switch it off under Typing.
+
 ## Tokens
 Put these in snippet text; they are filled in when the snippet is inserted:
 `{date}` (dd/MM/yyyy), `{date+7}` / `{date-1}` (days from today), `{day}` (weekday name), `{time}` (HH:mm),

@@ -104,6 +104,10 @@ object Store {
     private var fdbTriggers: Set<String> = emptySet()
 
     /** Typed-trigger suggestions on/off, and auto-expand of single-variant triggers on space. */
+    /** Vibration cues when the picker opens and when the tab or square is moved. */
+    fun haptics(c: Context): Boolean = prefs(c).getBoolean("haptics", true)
+    fun setHaptics(c: Context, v: Boolean) = prefs(c).edit().putBoolean("haptics", v).apply()
+
     fun typing(c: Context): Boolean = prefs(c).getBoolean("typing", true)
     fun setTyping(c: Context, v: Boolean) = prefs(c).edit().putBoolean("typing", v).apply()
     fun autoExpand(c: Context): Boolean = prefs(c).getBoolean("auto_expand", true)

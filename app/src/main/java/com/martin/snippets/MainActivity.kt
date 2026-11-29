@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private val reqBackup = 6
     private val reqRestore = 7
     private lateinit var wordsSwitch: Switch
+    private lateinit var hapticSwitch: Switch
     private lateinit var wordsVal: TextView
     private lateinit var fdbVal: TextView
 
@@ -156,6 +157,11 @@ class MainActivity : Activity() {
             typing, "Auto-expand on space",
             "Master switch for snippets marked auto-expand (autocorrect style)"
         ) { Store.setAutoExpand(this, it) }
+        typing.addView(divider())
+        hapticSwitch = switchRow(
+            typing, "Haptic feedback",
+            "A short buzz when the app or picker opens and when you move the tab or square"
+        ) { Store.setHaptics(this, it) }
         typing.addView(divider())
         wordsSwitch = switchRow(
             typing, "Word suggestions",
@@ -268,6 +274,7 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         handlePrefill(intent)
+        Haptics.tick(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -439,6 +446,7 @@ class MainActivity : Activity() {
         typingSwitch.isChecked = Store.typing(this)
         autoSwitch.isChecked = Store.autoExpand(this)
         wordsSwitch.isChecked = Store.wordsOn(this)
+        hapticSwitch.isChecked = Store.haptics(this)
         wordsVal.text = if (Store.wordlistUri(this) != null) "In use" else "Not set"
         renderList()
     }
