@@ -10,7 +10,12 @@ import java.io.File
 data class Snippet(
     var abbr: String, var text: String, var group: String = "", var trigger: String = "",
     var auto: Boolean = false, var sensitive: Boolean = false
-) { /** Comes from the FastKeys file: read-only here, never written to the CSV. */ var fk: Boolean = false }
+) {
+    /** Comes from the FastKeys file: read-only here, never written to the CSV. */
+    var fk: Boolean = false
+    /** Comma-separated app package names this snippet is limited to; blank = every app. */
+    var apps: String = ""
+}
 
 /**
  * Snippets live in a local snippets.csv. If a sync folder is chosen (any folder kept in sync by
@@ -22,6 +27,15 @@ object Store {
     val items = mutableListOf<Snippet>()
     /** Items to show and search: everything except local copies hidden by a FastKeys snippet with the same trigger. */
     fun visible(): List<Snippet> = items.filter { !shadowed(it) }
+    /** The app currently in front (set by the service); used for app-specific snippets. */
+    @Volatile var appPkg: String = ""
+    private fun inApp(s: Snippet): Boolean {
+        if (s.apps.isBlank()) return true
+        val p = appPkg.lowercase()
+        return s.apps.split(',', ';', '\n').any { it.trim().lowercase() == p }
+    }
+    /** Visible items that apply in the current app, pinned and most-used first. */
+    fun active(): List<Snippet> = visible().filter { inApp(it) }
 
     private var stamp = -1L
     private var lastPull = 0L
@@ -115,6 +129,114 @@ object Store {
         s.sensitive || lockPrefixes.any { s.trigger.lowercase().startsWith(it) } ||
             (s.group.isNotBlank() && s.group.trim().lowercase() in lockGroups)
 
+    // ---- use counts and pins ----
+    private fun key(s: Snippet) = (s.trigger + "|" + s.abbr).lowercase()
+    fun useCount(c: Context, s: Snippet): Int = prefs(c).getInt("use:" + key(s), 0)
+    fun bump(c: Context, s: Snippet) = prefs(c).edit().putInt("use:" + key(s), useCount(c, s) + 1).apply()
+    fun isPinned(c: Context, s: Snippet): Boolean = (prefs(c).getStringSet("pins", emptySet()) ?: emptySet()).contains(key(s))
+    fun togglePin(c: Context, s: Snippet) {
+        val cur = (prefs(c).getStringSet("pins", emptySet()) ?: emptySet()).toMutableSet()
+        if (!cur.add(key(s))) cur.remove(key(s))
+        prefs(c).edit().putStringSet("pins", cur).apply()
+    }
+    /** Pinned first, then most used; the sort is stable so ties keep file order. */
+    fun ranked(c: Context, l: List<Snippet>): List<Snippet> =
+        l.sortedWith(compareByDescending<Snippet> { isPinned(c, it) }.thenByDescending { useCount(c, it) })
+
+    // ---- word suggestions (optional): a chosen .txt word list plus words from unlocked snippets ----
+    fun wordsOn(c: Context): Boolean = prefs(c).getBoolean("words_on", false)
+    fun setWordsOn(c: Context, v: Boolean) = prefs(c).edit().putBoolean("words_on", v).apply()
+    fun wordlistUri(c: Context): String? = prefs(c).getString("wl_uri", null)
+    fun setWordlistUri(c: Context, v: String?) {
+        prefs(c).edit().putString("wl_uri", v).putLong("wl_stamp", -1L).apply()
+        if (v == null) File(c.filesDir, "wordlist.txt").delete()
+        wordsDirty = true
+    }
+    private var fileWords: List<String> = emptyList()
+    private var allWords: List<String> = emptyList()
+    private var wordsDirty = true
+    fun wordCount(): Int = allWords.size
+
+    private fun refreshWordlist(c: Context) {
+        val u = wordlistUri(c) ?: return
+        runCatching {
+            val d = DocumentFile.fromSingleUri(c, Uri.parse(u)) ?: return
+            val f = File(c.filesDir, "wordlist.txt")
+            val lm = d.lastModified()
+            if (d.exists() && (lm != prefs(c).getLong("wl_stamp", -1L) || !f.exists())) {
+                c.contentResolver.openInputStream(d.uri)?.use { f.writeText(it.readBytes().toString(Charsets.UTF_8)) }
+                prefs(c).edit().putLong("wl_stamp", lm).apply()
+                wordsDirty = true
+            }
+        }
+    }
+
+    private fun buildWords(c: Context) {
+        val f = File(c.filesDir, "wordlist.txt")
+        fileWords = if (wordlistUri(c) != null && f.exists())
+            f.readLines().map { it.trim() }.filter { it.length >= 3 && it.all { ch -> ch.isLetter() || ch == '\'' || ch == '-' } }
+        else emptyList()
+        val fromSnippets = LinkedHashSet<String>()
+        for (s in items) {
+            if (isLocked(s)) continue   // locked text never feeds suggestions
+            Regex("[A-Za-z][A-Za-z'-]{4,}").findAll(s.text).forEach { fromSnippets.add(it.value) }
+            if (fromSnippets.size > 5000) break
+        }
+        allWords = (fileWords + fromSnippets).distinctBy { it.lowercase() }
+        wordsDirty = false
+    }
+
+    /** Up to [n] words starting with [prefix] (not equal to it), file order = frequency order. */
+    fun suggest(c: Context, prefix: String, n: Int = 3): List<String> {
+        if (!wordsOn(c) || prefix.length < 3) return emptyList()
+        if (wordsDirty) buildWords(c)
+        val p = prefix.lowercase()
+        return allWords.asSequence().filter { it.lowercase().startsWith(p) && it.length > p.length }.take(n).toList()
+    }
+
+    // ---- backup and restore of settings and phone-added snippets (not the PIN, not file locations) ----
+    private val NO_BACKUP = setOf("pin_hash", "pin_salt", "sync_uri", "fdb_uri", "fdb_stamp", "wl_uri", "wl_stamp")
+
+    fun backupJson(c: Context): String {
+        val o = org.json.JSONObject()
+        o.put("app", "FastKeysAndroid"); o.put("version", 1)
+        o.put("csv", toCsv())
+        val p = org.json.JSONObject()
+        for ((k, v) in prefs(c).all) {
+            if (k in NO_BACKUP) continue
+            when (v) {
+                is Set<*> -> p.put(k, org.json.JSONArray(v.map { it.toString() }))
+                else -> p.put(k, v)
+            }
+        }
+        o.put("prefs", p)
+        return o.toString(2)
+    }
+
+    /** Returns false if the text is not one of our backups. */
+    fun restoreJson(c: Context, text: String): Boolean {
+        val o = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return false
+        if (o.optString("app") != "FastKeysAndroid") return false
+        val e = prefs(c).edit()
+        val p = o.optJSONObject("prefs")
+        if (p != null) for (k in p.keys()) {
+            if (k in NO_BACKUP) continue
+            when (val v = p.get(k)) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is Long -> e.putLong(k, v)
+                is String -> e.putString(k, v)
+                is org.json.JSONArray -> e.putStringSet(k, (0 until v.length()).map { v.getString(it) }.toSet())
+            }
+        }
+        e.apply()
+        local(c).writeText(o.optString("csv", ""))
+        wordsDirty = true
+        load(c)
+        save(c)
+        return true
+    }
+
     // ---- PIN lock for sensitive snippets: enter once, stays open for 15 minutes ----
     const val UNLOCK_MS = 15 * 60 * 1000L
     @Volatile private var unlockedUntil = 0L
@@ -152,10 +274,10 @@ object Store {
     }
 
     fun toCsv(): String = Csv.write(
-        listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto", "sensitive")) +
+        listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto", "sensitive", "apps")) +
             items.filter { !it.fk }.map {
                 listOf(it.abbr, it.text, it.group, it.trigger,
-                    if (it.auto) "1" else "", if (it.sensitive) "1" else "")
+                    if (it.auto) "1" else "", if (it.sensitive) "1" else "", it.apps)
             }
     )
 
@@ -172,7 +294,7 @@ object Store {
                     it[0], it[1], it.getOrElse(2) { "" }, it.getOrElse(3) { "" },
                     it.getOrElse(4) { "" }.trim().lowercase() in setOf("1", "yes", "true", "auto"),
                     it.getOrElse(5) { "" }.trim().lowercase() in setOf("1", "yes", "true", "locked")
-                )
+                ).also { n -> n.apps = it.getOrElse(6) { "" }.trim() }
             }
     }
 
@@ -181,6 +303,7 @@ object Store {
         lastPull = System.currentTimeMillis()
         loadRules(c)
         refreshFdb(c)
+        refreshWordlist(c)
         readLocal(c)
     }
 
@@ -201,6 +324,7 @@ object Store {
             runCatching { pull(c) }
             if (refreshFdb(c)) stamp = -1L
             loadRules(c)
+            refreshWordlist(c)
         }
         val f = local(c)
         val m = if (f.exists()) f.lastModified() else 0L
@@ -208,6 +332,7 @@ object Store {
     }
 
     private fun rebuild() {
+        wordsDirty = true
         fdbTriggers = items.filter { it.fk }.map { it.trigger.trim().lowercase() }.toSet()
         index = items.filter { it.trigger.isNotBlank() && !shadowed(it) }.groupBy { it.trigger.trim().lowercase() }
         maxTrigger = (index.keys.maxOfOrNull { it.length } ?: 0).coerceAtMost(64)
@@ -223,7 +348,7 @@ object Store {
         val lower = s.lowercase().let { if (it.length == s.length) it else s }
         for (len in minOf(maxTrigger, lower.length) downTo 1) {
             val start = lower.length - len
-            val v = index[lower.substring(start)] ?: continue
+            val v = index[lower.substring(start)]?.filter { inApp(it) }?.takeIf { it.isNotEmpty() } ?: continue
             if (start == 0 || !lower[start - 1].isLetterOrDigit()) return start to v
         }
         return null
@@ -242,7 +367,7 @@ object Store {
         for (n in incoming) {
             val ex = items.find { !it.fk && it.abbr == n.abbr }
             if (ex != null) {
-                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto; ex.sensitive = n.sensitive
+                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto; ex.sensitive = n.sensitive; ex.apps = n.apps
             } else items.add(n)
         }
         save(c)

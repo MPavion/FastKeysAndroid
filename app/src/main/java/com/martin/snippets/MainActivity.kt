@@ -53,6 +53,11 @@ class MainActivity : Activity() {
     private val reqExport = 2
     private val reqTree = 3
     private val reqFdb = 4
+    private val reqWords = 5
+    private val reqBackup = 6
+    private val reqRestore = 7
+    private lateinit var wordsSwitch: Switch
+    private lateinit var wordsVal: TextView
     private lateinit var fdbVal: TextView
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -151,7 +156,22 @@ class MainActivity : Activity() {
             typing, "Auto-expand on space",
             "Master switch for snippets marked auto-expand (autocorrect style)"
         ) { Store.setAutoExpand(this, it) }
+        typing.addView(divider())
+        wordsSwitch = switchRow(
+            typing, "Word suggestions",
+            "Offer completions for the word you are typing (off by default)"
+        ) { Store.setWordsOn(this, it) }
+        typing.addView(divider())
+        wordsVal = valueRow(typing, "Word list file (.txt)") {
+            if (Store.wordlistUri(this) != null) {
+                AlertDialog.Builder(this).setTitle("Word list")
+                    .setItems(arrayOf("Choose a different file", "Stop using it")) { _, i ->
+                        if (i == 0) pickWords() else { Store.setWordlistUri(this, null); refresh() }
+                    }.show()
+            } else pickWords()
+        }
         body.addView(typing)
+        body.addView(note("Word suggestions use your list (one word per line, e.g. FastKeys's English Common Words.txt) plus words from your unlocked snippets. Locked snippets are never used."))
 
         // ---- data
         body.addView(sectionLabel("DATA"))
@@ -182,6 +202,19 @@ class MainActivity : Activity() {
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 )
             }, reqTree)
+        }
+        data.addView(divider())
+        actionRow(data, "Back up settings") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "fastkeys-android-backup.json")
+            }, reqBackup)
+        }
+        data.addView(divider())
+        actionRow(data, "Restore settings") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            }, reqRestore)
         }
         data.addView(divider())
         fdbVal = valueRow(data, "FastKeys file (.fdb)") {
@@ -234,6 +267,19 @@ class MainActivity : Activity() {
 
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        handlePrefill(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePrefill(intent)
+    }
+
+    private fun handlePrefill(i: Intent?) {
+        val t = i?.getStringExtra("prefill") ?: return
+        i.removeExtra("prefill")
+        edit(null, t)
     }
 
     override fun onResume() {
@@ -355,6 +401,13 @@ class MainActivity : Activity() {
         return s?.contains(packageName) == true
     }
 
+    private fun pickWords() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }, reqWords)
+    }
+
     private fun pickFdb() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -385,6 +438,8 @@ class MainActivity : Activity() {
 
         typingSwitch.isChecked = Store.typing(this)
         autoSwitch.isChecked = Store.autoExpand(this)
+        wordsSwitch.isChecked = Store.wordsOn(this)
+        wordsVal.text = if (Store.wordlistUri(this) != null) "In use" else "Not set"
         renderList()
     }
 
@@ -565,9 +620,9 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun edit(s: Snippet?) {
+    private fun edit(s: Snippet?, prefill: String? = null) {
         val ab = EditText(this).apply { hint = "Name"; setText(s?.abbr ?: "") }
-        val gr = EditText(this).apply { hint = "Group (optional)"; setText(s?.group ?: "") }
+        val gr = EditText(this).apply { hint = "Group (optional; use / for sub-groups, e.g. Email/Work)"; setText(s?.group ?: "") }
         val tr = EditText(this).apply {
             hint = "Trigger to type (optional; same trigger on several snippets = numbered choices)"
             setText(s?.trigger ?: "")
@@ -585,12 +640,24 @@ class MainActivity : Activity() {
             minLines = 4
             gravity = Gravity.TOP
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setText(s?.text ?: "")
+            setText(s?.text ?: prefill ?: "")
+        }
+        val ap = EditText(this).apply {
+            hint = "Only in these apps (package names, comma-separated; blank = everywhere)"
+            setText(s?.apps ?: "")
+        }
+        val useApp = Button(this).apply {
+            text = "Use the app I was just in"
+            setOnClickListener {
+                val p = Store.appPkg
+                if (p.isBlank()) Toast.makeText(this@MainActivity, "Open the picker in that app first.", Toast.LENGTH_LONG).show()
+                else ap.setText(if (ap.text.isBlank()) p else ap.text.toString().trim().trimEnd(',') + ", " + p)
+            }
         }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
-            addView(ab); addView(gr); addView(tr); addView(au); addView(lk); addView(tx)
+            addView(ab); addView(gr); addView(tr); addView(au); addView(lk); addView(ap); addView(useApp); addView(tx)
         }
         AlertDialog.Builder(this)
             .setTitle(if (s == null) "New snippet" else "Edit snippet")
@@ -599,8 +666,8 @@ class MainActivity : Activity() {
                 val a = ab.text.toString().trim()
                 val t = tx.text.toString()
                 if (a.isEmpty() && t.isEmpty()) return@setPositiveButton
-                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim(), au.isChecked, lk.isChecked))
-                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim(); s.auto = au.isChecked; s.sensitive = lk.isChecked }
+                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim(), au.isChecked, lk.isChecked).also { it.apps = ap.text.toString().trim() })
+                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim(); s.auto = au.isChecked; s.sensitive = lk.isChecked; s.apps = ap.text.toString().trim() }
                 Store.save(this); refresh()
             }
             .setNegativeButton("Cancel", null)
@@ -630,6 +697,24 @@ class MainActivity : Activity() {
                     it.write(Store.toCsv().toByteArray(Charsets.UTF_8))
                 }
                 Toast.makeText(this, "Exported ${Store.items.size} snippets", Toast.LENGTH_SHORT).show()
+            }
+            reqWords -> {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Store.setWordlistUri(this, uri.toString())
+                Store.load(this)
+                Toast.makeText(this, "Word list set", Toast.LENGTH_SHORT).show()
+            }
+            reqBackup -> {
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(Store.backupJson(this).toByteArray(Charsets.UTF_8)) }
+                Toast.makeText(this, "Backup saved. It does not include your PIN.", Toast.LENGTH_LONG).show()
+            }
+            reqRestore -> {
+                val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return
+                Toast.makeText(
+                    this,
+                    if (Store.restoreJson(this, text)) "Settings restored" else "That is not a FastKeys Android backup",
+                    Toast.LENGTH_LONG
+                ).show()
             }
             reqFdb -> {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

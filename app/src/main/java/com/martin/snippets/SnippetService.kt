@@ -73,6 +73,9 @@ class SnippetService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        event.packageName?.toString()?.let { p ->
+            if (p != Store.appPkg && p != packageName && p != "com.android.systemui" && p != imePkg()) Store.appPkg = p
+        }
         if (fullPanel != null || fillPanel != null) {
             // close our full-screen overlays if the user leaves for another app (Home, app switch)
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -260,17 +263,78 @@ class SnippetService : AccessibilityService() {
         val m = Store.matchAtEnd(this, before)
         if (m != null && m.second.size >= 2) {   // numbered choices only for shared triggers
             showBar(node, m.first, cur, before.substring(m.first), m.second)
-        } else {
+        } else if (!showWords(node, before, cur)) {
             hideBar()
         }
+    }
+
+    // ===== word suggestions =================================================================
+
+    private fun showWords(node: AccessibilityNodeInfo, before: String, cur: Int): Boolean {
+        var i = before.length
+        while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'')) i--
+        val partial = before.substring(i)
+        if (partial.length < 3) return false
+        val words = Store.suggest(this, partial).map {
+            if (partial[0].isUpperCase()) it.replaceFirstChar { c -> c.uppercase() } else it
+        }
+        if (words.isEmpty()) return false
+        if (bar != null && barTrig == partial && barStart == i) return true
+        hideBar()
+        barCursor = cur; barStart = i; barTrig = partial
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(px(6), px(4), px(6), px(4))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = px(12).toFloat(); setStroke(px(1), Color.LTGRAY)
+            }
+            elevation = px(8).toFloat()
+        }
+        words.forEach { w ->
+            root.addView(TextView(this).apply {
+                text = w
+                textSize = 16f
+                setTextColor(Color.BLACK)
+                setPadding(px(14), px(8), px(14), px(8))
+                setOnClickListener {
+                    node.refresh()
+                    val t = node.text?.toString()
+                    if (t != null) {
+                        var c2 = node.textSelectionEnd
+                        if (c2 < 0 || c2 > t.length) c2 = t.length
+                        if (c2 - i == partial.length && t.regionMatches(i, partial, 0, partial.length, ignoreCase = true))
+                            replace(node, t, i, c2, w, " ")
+                    }
+                    hideBar()
+                }
+            })
+        }
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            val top = imeTop()
+            y = (if (top != null) (dm.heightPixels - top).coerceAtLeast(0) else px(24)) + px(6)
+        }
+        runCatching { wm.addView(root, lp) }.onSuccess { bar = root }
+        return true
     }
 
     private fun replace(
         node: AccessibilityNodeInfo, text: String, start: Int, end: Int,
         repl: String, suffix: String
     ) {
-        val out = text.substring(0, start) + repl + suffix + text.substring(end)
-        val pos = start + repl.length + suffix.length
+        val (r, cp) = Tokens.resolve(this, repl)
+        val out = text.substring(0, start) + r + suffix + text.substring(end)
+        val pos = if (cp >= 0) start + cp else start + r.length + suffix.length
         ignoreUntil = System.currentTimeMillis() + 400   // ignore the echo of our own edit
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, out)
@@ -601,7 +665,7 @@ class SnippetService : AccessibilityService() {
 
     private fun matches(q: String): List<Snippet> {
         val toks = q.lowercase().split(' ', '\n').filter { it.isNotEmpty() }
-        if (toks.isEmpty()) return Store.visible().toList()
+        if (toks.isEmpty()) return Store.ranked(this, Store.active())
         val first = toks[0]
         fun score(s: Snippet): Int {
             val t = s.trigger.lowercase()
@@ -615,12 +679,13 @@ class SnippetService : AccessibilityService() {
                 else -> 5
             }
         }
-        return Store.visible()
+        return Store.active()
             .filter { s ->
                 val hay = (s.trigger + " " + s.abbr + " " + lead(s)).lowercase()
                 toks.all { hay.contains(it) }
             }
-            .sortedBy { score(it) }
+            .sortedWith(compareBy<Snippet> { score(it) }
+                .thenByDescending { Store.isPinned(this, it) }.thenByDescending { Store.useCount(this, it) })
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -654,6 +719,14 @@ class SnippetService : AccessibilityService() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val selTxtFull = selectionOf(node, selStart, selEnd)
+        header.addView(TextView(this).apply {
+            text = "\uFF0B"   // save the selected text as a new snippet
+            textSize = 24f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(16), px(8), px(8), px(8))
+            setOnClickListener { saveSelection(selTxtFull) }
+        })
         header.addView(TextView(this).apply {
             text = "\u2699"   // gear: open the app's settings
             textSize = 24f
@@ -681,25 +754,14 @@ class SnippetService : AccessibilityService() {
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         lateinit var fill: () -> Unit
-        fun chip(label: String, group: String?) {
-            chips.addView(TextView(this).apply {
-                text = label
-                setTextColor(Color.BLACK)
-                setPadding(px(12), px(6), px(12), px(6))
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(230, 230, 235))
-                    cornerRadius = px(14).toFloat()
-                }
-                setOnClickListener { selected = group; fill() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
-        }
-        chip("All", null)
-        Store.visible().map { it.group }.filter { it.isNotBlank() }.distinct().sorted().forEach { chip(it, it) }
+        lateinit var buildChips: () -> Unit
+        buildChips = { groupChips(chips, selected) { selected = it; buildChips(); fill() } }
+        buildChips()
 
         fill = {
             list.removeAllViews()
             val shown = matches(et.text.toString())
-                .filter { selected == null || it.group == selected }
+                .filter { inGroup(it.group, selected) }
                 .take(80)
             if (shown.isEmpty()) {
                 list.addView(TextView(this).apply {
@@ -711,13 +773,14 @@ class SnippetService : AccessibilityService() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(8), px(12), px(8), px(12))
+                    setOnLongClickListener { Store.togglePin(this@SnippetService, s); fill(); true }
                     setOnClickListener {
                         if (needsPin(s)) askPin { pickFull(node, s, selStart, selEnd) }
                         else pickFull(node, s, selStart, selEnd)
                     }
                 }
                 row.addView(TextView(this).apply {
-                    text = s.abbr +
+                    text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr +
                         (if (s.trigger.isBlank()) "" else "   [${s.trigger}]") +
                         (if (s.group.isBlank()) "" else "   \u00b7  ${s.group}")
                     textSize = 16f
@@ -773,6 +836,7 @@ class SnippetService : AccessibilityService() {
     /** Close the search, hand focus back to the original field, then insert at the old cursor. */
     private fun pickFull(node: AccessibilityNodeInfo, s: Snippet, selStart: Int, selEnd: Int) {
         hideFull()
+        Store.bump(this, s)
         fullPkg = node.packageName?.toString() ?: fullPkg
         if (placeholders(s.text).isEmpty()) restoreAndInsert(node, s.text, selStart, selEnd)
         else askFields(s.text) { restoreAndInsert(node, it, selStart, selEnd) }
@@ -812,6 +876,7 @@ class SnippetService : AccessibilityService() {
         node: AccessibilityNodeInfo, text: String, start: Int, end: Int, repl: String, suffix: String,
         gate: Snippet? = null
     ) {
+        gate?.let { Store.bump(this, it) }
         if (gate != null && needsPin(gate)) {
             val trig = text.substring(start, end)
             hideBar()
@@ -1057,6 +1122,14 @@ class SnippetService : AccessibilityService() {
             },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
+        val selTxtPanel = selectionOf(node, node.textSelectionStart, node.textSelectionEnd)
+        header.addView(TextView(this).apply {
+            text = "\uFF0B"   // save the selected text as a new snippet
+            textSize = 20f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(12), 0, px(4), 0)
+            setOnClickListener { saveSelection(selTxtPanel) }
+        })
         header.addView(TextView(this).apply {
             text = "\u2699"
             textSize = 20f
@@ -1087,25 +1160,13 @@ class SnippetService : AccessibilityService() {
 
         lateinit var fill: () -> Unit
 
-        fun chip(label: String, group: String?) {
-            chips.addView(TextView(this).apply {
-                text = label
-                setTextColor(Color.BLACK)
-                setPadding(px(12), px(6), px(12), px(6))
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(230, 230, 235))
-                    cornerRadius = px(14).toFloat()
-                }
-                setOnClickListener { selected = group; fill() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
-        }
-        chip("All", null)
-        Store.visible().map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
-            .forEach { chip(it, it) }
+        lateinit var buildChips: () -> Unit
+        buildChips = { groupChips(chips, selected) { selected = it; buildChips(); fill() } }
+        buildChips()
 
         fill = {
             list.removeAllViews()
-            val shown = Store.visible().filter { selected == null || it.group == selected }
+            val shown = Store.ranked(this, Store.active().filter { inGroup(it.group, selected) })
             if (shown.isEmpty()) {
                 list.addView(TextView(this).apply {
                     text = "No snippets yet. Add some in the app."
@@ -1116,13 +1177,15 @@ class SnippetService : AccessibilityService() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(8), px(10), px(8), px(10))
+                    setOnLongClickListener { Store.togglePin(this@SnippetService, s); fill(); true }
                     setOnClickListener {
                         hidePanel()
+                        Store.bump(this@SnippetService, s)
                         if (needsPin(s)) insertAfterPin(node, s) else insertWithFields(node, s.text)
                     }
                 }
                 row.addView(TextView(this).apply {
-                    text = s.abbr
+                    text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr
                     textSize = 15f
                     setTextColor(Color.BLACK)
                     setTypeface(typeface, Typeface.BOLD)
@@ -1160,6 +1223,49 @@ class SnippetService : AccessibilityService() {
         runCatching { wm.addView(root, lp) }.onSuccess { panel = root }
     }
 
+    private fun inGroup(g: String, sel: String?) =
+        sel == null || g.trim() == sel || g.trim().startsWith("$sel/")
+
+    /** Chips for top-level groups; a selected group with sub-groups ("Email/Work") shows them after it. */
+    private fun groupChips(chips: LinearLayout, selected: String?, onPick: (String?) -> Unit) {
+        chips.removeAllViews()
+        val groups = Store.active().map { it.group.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        fun add(label: String, g: String?) {
+            val on = g == selected
+            chips.addView(TextView(this).apply {
+                text = if (on) "\u25CF $label" else label   // dot as well as style, not colour alone
+                setTextColor(Color.BLACK)
+                if (on) setTypeface(typeface, Typeface.BOLD)
+                setPadding(px(12), px(6), px(12), px(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(230, 230, 235)); cornerRadius = px(14).toFloat()
+                    if (on) setStroke(px(2), Color.DKGRAY)
+                }
+                setOnClickListener { onPick(g) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
+        }
+        add("All", null)
+        val tops = groups.map { it.substringBefore('/') }.distinct()
+        val selTop = selected?.substringBefore('/')
+        tops.forEach { add(it, it) }
+        if (selTop != null) groups.filter { it.startsWith("$selTop/") }.forEach { add("\u203A " + it.substringAfter('/'), it) }
+    }
+
+    private fun selectionOf(node: AccessibilityNodeInfo, a0: Int, b0: Int): String {
+        val t = node.text?.toString() ?: return ""
+        val a = minOf(a0, b0); val b = maxOf(a0, b0)
+        return if (a >= 0 && b > a && b <= t.length) t.substring(a, b) else ""
+    }
+
+    private fun saveSelection(sel: String) {
+        if (sel.isBlank()) {
+            android.widget.Toast.makeText(this, "Select some text in the field first, then open this.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        hideFull(); hidePanel(); hideBar()
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("prefill", sel))
+    }
+
     private fun openSettings() {
         hideFull(); hidePanel(); hideBar()
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1172,7 +1278,8 @@ class SnippetService : AccessibilityService() {
 
     // ===== insertion from the picker panel ==================================================
 
-    private fun insert(node: AccessibilityNodeInfo, snippet: String, fs: Int = -1, fe: Int = -1) {
+    private fun insert(node: AccessibilityNodeInfo, snippet0: String, fs: Int = -1, fe: Int = -1) {
+        val (snippet, cp) = Tokens.resolve(this, snippet0)
         node.refresh()
         val cur = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
         var s = node.textSelectionStart
@@ -1188,7 +1295,7 @@ class SnippetService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, out)
         }
         if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-            val pos = a + snippet.length
+            val pos = if (cp >= 0) a + cp else a + snippet.length
             val sel = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, pos)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, pos)
