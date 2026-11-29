@@ -66,9 +66,12 @@ object Fdb {
             val abbr = p[1]; val name0 = p[11]; val typ = p[12]
             if (typ != "Send" || abbr.isEmpty()) continue
             val group = groups.getOrElse(section) { "" }
-            val text = placeholders(clean(p[2]))
+            val rawText = clean(p[2])
+            val text = placeholders(rawText)
             val name = placeholders(name0.replace(' ', ' '))
             val chunks = alternatives(text).map { it.trimEnd('\n') }
+            val rawChunks = alternatives(rawText).map { it.trimEnd('\n') }
+            entry++
             chunks.forEachIndexed { i, c ->
                 val s = Snippet(label(name.ifEmpty { abbr }, c, i + 1, chunks.size), c, group, abbr,
                     abbr in AUTO, false)
