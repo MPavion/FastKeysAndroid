@@ -132,10 +132,10 @@ class SnippetService : AccessibilityService() {
             }
         }
 
-        // 2. a space or punctuation after a single-variant trigger expands it
+        // 2. a space or punctuation after an auto-expand (autocorrect style) trigger expands it
         if (Store.autoExpand(this) && (last.isWhitespace() || last in ".,;:!?")) {
             val m = Store.matchAtEnd(this, before.dropLast(1))
-            if (m != null && m.second.size == 1) {
+            if (m != null && m.second.size == 1 && m.second[0].auto) {
                 expandTyped(node, text, m.first, cur, m.second[0].text, last.toString())
                 hideBar()
                 return
@@ -144,7 +144,7 @@ class SnippetService : AccessibilityService() {
 
         // 3. otherwise show the permutations for a trigger being typed
         val m = Store.matchAtEnd(this, before)
-        if (m != null && (m.second.size >= 2 || !Store.autoExpand(this))) {
+        if (m != null && m.second.size >= 2) {   // numbered choices only for shared triggers
             showBar(node, m.first, cur, before.substring(m.first), m.second)
         } else {
             hideBar()
