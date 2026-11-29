@@ -16,6 +16,7 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
   compact panel, fill-in form, PIN dialog).
 - `MainActivity.kt`: settings screen and snippet editor, built in code (no XML layouts).
 - `Csv.kt`: CSV reader/writer.
+- `Export.kt`: zip of one hand-built .xlsx per group (inline strings, no library) for FastKeys's Excel import.
 - `Tokens.kt`: `{date}`, `{time}`, `{clipboard}`, `{cursor}` etc., resolved in `SnippetService.insert()` and `replace()` only.
 - `tools/convert_fastkeys.py`: offline `.fdb` to CSV converter.
 
@@ -31,6 +32,8 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
   `Store.appPkg` is set by the service from accessibility events.
 - Word suggestions must never use locked snippets (`Store.buildWords` skips `isLocked`) and must not learn from typing.
 - Backup (`Store.backupJson`) must exclude the PIN hash/salt and device-specific URIs (`NO_BACKUP`).
+- Export must skip locked snippets unless the PIN was just entered, and restore %INPUT_..% from `Snippet.native`.
+- `Store.shortTrigger` is display-only; matching and typing always use the full trigger.
 - Groups are flat strings; `/` makes sub-groups in the picker only.
 
 ## FastKeys .fdb format notes

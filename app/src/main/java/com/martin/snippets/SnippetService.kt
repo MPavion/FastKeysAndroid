@@ -789,7 +789,7 @@ class SnippetService : AccessibilityService() {
                 }
                 row.addView(TextView(this).apply {
                     text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr +
-                        (if (s.trigger.isBlank()) "" else "   [${s.trigger}]") +
+                        (if (s.trigger.isBlank()) "" else "   [${Store.shortTrigger(this@SnippetService, s)}]") +
                         (if (s.group.isBlank()) "" else "   \u00b7  ${s.group}")
                     textSize = 16f
                     setTextColor(Color.BLACK)

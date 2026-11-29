@@ -54,6 +54,16 @@ trigger; `sensitive` (1) locks that snippet behind the PIN; `apps` limits it to 
 `[Label]` placeholders in a snippet open a small form before inserting. A field labelled Date or Time opens
 the Android date or time picker.
 
+## Export for FastKeys
+"Export for FastKeys" saves one zip containing an Excel file per group (no header row; columns trigger, text, name).
+In FastKeys use Import > Microsoft Excel > New Tab for each file; the tab takes the group's name. Fill-in fields go back
+to FastKeys input boxes, and alternatives return to one snippet. Locked snippets are left out unless you enter your PIN.
+App-only features do not carry over: tokens such as `{date}`, auto-expand and app limits.
+
+## Trigger display
+Triggers that start with their group name (contact-phone in Contact) show without it (phone) in the lists and search,
+to save space. Typing still uses the full trigger. Switch it off under Typing.
+
 ## Apps to skip
 Under "Apps to skip", tick any apps (a banking app, say) where FastKeys Android should do nothing: no tab, no square,
 no suggestions, and nothing you type is read. "Skip the app I was just in" adds the last app you used, and

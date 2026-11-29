@@ -57,6 +57,7 @@ object Fdb {
         val groups = blk[0].split("|")
         val out = mutableListOf<Snippet>()
         var section = 0
+        var entry = 0
         for (line in blk.drop(2)) {
             if (line.trim() == END) break
             if (line.trim() == "→") { section++; continue }
@@ -72,6 +73,8 @@ object Fdb {
                 val s = Snippet(label(name.ifEmpty { abbr }, c, i + 1, chunks.size), c, group, abbr,
                     abbr in AUTO, false)
                 s.fk = true
+                s.entry = entry; s.entryName = name0.replace('\u00a0', ' ').ifEmpty { abbr }
+                s.native = if (rawChunks.size == chunks.size) rawChunks[i] else null   // keeps %INPUT_..% for export
                 if (out.none { it.abbr == s.abbr && it.text == s.text && it.group == s.group && it.trigger == s.trigger }) out.add(s)
             }
         }

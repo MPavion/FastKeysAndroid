@@ -56,6 +56,9 @@ class MainActivity : Activity() {
     private val reqWords = 5
     private val reqBackup = 6
     private val reqRestore = 7
+    private val reqZip = 8
+    private var zipLocked = false
+    private lateinit var prefixSwitch: Switch
     private lateinit var wordsSwitch: Switch
     private lateinit var hapticSwitch: Switch
     private lateinit var skipVal: TextView
@@ -162,6 +165,11 @@ class MainActivity : Activity() {
             "Master switch for snippets marked auto-expand (autocorrect style)"
         ) { Store.setAutoExpand(this, it) }
         typing.addView(divider())
+        prefixSwitch = switchRow(
+            typing, "Hide group prefix on triggers",
+            "Show contact-phone as phone in lists (only when the trigger starts with its group name)"
+        ) { Store.setHidePrefix(this, it); refresh() }
+        typing.addView(divider())
         hapticSwitch = switchRow(
             typing, "Haptic feedback",
             "A short buzz when the app or picker opens and when you move the tab or square"
@@ -221,6 +229,8 @@ class MainActivity : Activity() {
                 )
             }, reqTree)
         }
+        data.addView(divider())
+        actionRow(data, "Export for FastKeys (Excel files in a zip)") { exportZip() }
         data.addView(divider())
         actionRow(data, "Back up settings") {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -419,6 +429,37 @@ class MainActivity : Activity() {
     }
 
     /** Tick the apps the service should ignore. Lists apps that have a launcher icon. */
+    /** One Excel file per group, zipped. Locked snippets are left out unless the PIN is entered. */
+    private fun exportZip() {
+        fun launch(withLocked: Boolean) {
+            zipLocked = withLocked
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "application/zip"
+                putExtra(Intent.EXTRA_TITLE, "FastKeys-export.zip")
+            }, reqZip)
+        }
+        val locked = Export.lockedCount()
+        if (locked == 0) { launch(false); return }
+        AlertDialog.Builder(this)
+            .setTitle("Locked snippets")
+            .setMessage("$locked snippets are locked. Their text would be readable in the export file.")
+            .setNeutralButton("Cancel", null)
+            .setNegativeButton("Leave them out") { _, _ -> launch(false) }
+            .setPositiveButton("Include (PIN)") { _, _ ->
+                if (!Store.hasPin(this)) { Toast.makeText(this, "Set a PIN first.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                val et = EditText(this).apply {
+                    hint = "PIN"
+                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                    filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+                }
+                AlertDialog.Builder(this).setTitle("Enter your PIN").setView(et)
+                    .setPositiveButton("Export") { _, _ ->
+                        if (Store.checkPin(this, et.text.toString())) launch(true)
+                        else Toast.makeText(this, "Wrong PIN. Nothing exported.", Toast.LENGTH_LONG).show()
+                    }.setNegativeButton("Cancel", null).show()
+            }.show()
+    }
+
     private fun pickSkipApps() {
         val pm = packageManager
         val apps = pm.queryIntentActivities(
@@ -483,6 +524,7 @@ class MainActivity : Activity() {
         autoSwitch.isChecked = Store.autoExpand(this)
         wordsSwitch.isChecked = Store.wordsOn(this)
         hapticSwitch.isChecked = Store.haptics(this)
+        prefixSwitch.isChecked = Store.hidePrefix(this)
         gamesSwitch.isChecked = Store.skipGames(this)
         skipVal.text = Store.skipped(this).size.let { if (it == 0) "None" else "$it apps" }
         wordsVal.text = if (Store.wordlistUri(this) != null) "In use" else "Not set"
@@ -526,7 +568,7 @@ class MainActivity : Activity() {
                     setPadding(0, px(4), 0, px(2))
                 }
                 if (s.trigger.isNotBlank()) pills.addView(
-                    pill(s.trigger, primary, Color.rgb(232, 235, 250)),
+                    pill(Store.shortTrigger(this, s), primary, Color.rgb(232, 235, 250)),
                     LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
                 )
                 if (s.group.isNotBlank()) pills.addView(pill(s.group, sub, Color.rgb(238, 239, 243)))
@@ -713,6 +755,11 @@ class MainActivity : Activity() {
                 } ?: return
                 val n = Store.importCsv(this, text)
                 Toast.makeText(this, "Imported $n snippets", Toast.LENGTH_SHORT).show()
+            }
+            reqZip -> {
+                val n = contentResolver.openOutputStream(uri, "wt")?.use { Export.writeZip(this, it, zipLocked) } ?: 0
+                zipLocked = false
+                Toast.makeText(this, "Exported $n snippets. Import each file in FastKeys: Import > Microsoft Excel > New Tab.", Toast.LENGTH_LONG).show()
             }
             reqWords -> {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

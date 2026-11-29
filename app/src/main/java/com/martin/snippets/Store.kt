@@ -15,6 +15,10 @@ data class Snippet(
     var fk: Boolean = false
     /** Comma-separated app package names this snippet is limited to; blank = every app. */
     var apps: String = ""
+    /** FastKeys entry number, its original name, and its text before [Label] conversion (export only). */
+    var entry: Int = -1
+    var entryName: String = ""
+    var native: String? = null
 }
 
 /**
@@ -34,6 +38,19 @@ object Store {
         val p = appPkg.lowercase()
         return s.apps.split(',', ';', '\n').any { it.trim().lowercase() == p }
     }
+    /** Trigger without its group prefix (contact-phone in group Contact shows as phone). */
+    fun shortTrigger(c: Context, s: Snippet): String {
+        val t = s.trigger
+        if (!prefs(c).getBoolean("hide_prefix", true)) return t
+        val i = t.indexOf('-')
+        if (i <= 0 || i == t.length - 1) return t
+        val g = s.group.trim().lowercase().substringBefore('/')
+        val p = t.substring(0, i).lowercase()
+        return if (g.isNotEmpty() && (p == g.replace(" ", "") || p == g.substringBefore(' '))) t.substring(i + 1) else t
+    }
+    fun hidePrefix(c: Context): Boolean = prefs(c).getBoolean("hide_prefix", true)
+    fun setHidePrefix(c: Context, v: Boolean) = prefs(c).edit().putBoolean("hide_prefix", v).apply()
+
     /** Visible items that apply in the current app, pinned and most-used first. */
     fun active(): List<Snippet> = visible().filter { inApp(it) }
 
