@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SnippetPopup"
+rootProject.name = "FastKeysAndroid"
 include(":app")
