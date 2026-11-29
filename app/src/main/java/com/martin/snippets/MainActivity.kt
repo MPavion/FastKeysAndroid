@@ -16,6 +16,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -77,7 +78,7 @@ class MainActivity : Activity() {
             setPadding(px(20), px(18), px(20), px(20))
         }
         header.addView(TextView(this).apply {
-            text = "Snippet Popup"
+            text = "FastKeys Android"
             textSize = 24f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -147,7 +148,7 @@ class MainActivity : Activity() {
         typing.addView(divider())
         autoSwitch = switchRow(
             typing, "Auto-expand on space",
-            "Expand a single-match trigger when you type a space or punctuation"
+            "Master switch for snippets marked auto-expand (autocorrect style)"
         ) { Store.setAutoExpand(this, it) }
         body.addView(typing)
 
@@ -338,9 +339,9 @@ class MainActivity : Activity() {
             shape = GradientDrawable.OVAL
             setColor(if (on) ok else bad)
         }
-        statusText.text = if (on) "Snippet Popup is on" else "Snippet Popup is off"
+        statusText.text = if (on) "FastKeys Android is on" else "FastKeys Android is off"
         statusHint.text = if (on) "Tap into any text field, then swipe in from the tab or square."
-        else "Turn it on in Accessibility settings. If the switch is greyed out: Settings, Apps, Snippet Popup, ⋮ menu, Allow restricted settings."
+        else "Turn it on in Accessibility settings. If the switch is greyed out: Settings, Apps, FastKeys Android, ⋮ menu, Allow restricted settings."
         enableBtn.visibility = if (on) View.GONE else View.VISIBLE
 
         val modes = arrayOf("Corner square only", "Edge tab only", "Corner + edge tab")
@@ -393,7 +394,7 @@ class MainActivity : Activity() {
                     setPadding(0, px(4), 0, px(2))
                 }
                 if (s.trigger.isNotBlank()) pills.addView(
-                    pill(s.trigger, primary, Color.rgb(232, 235, 250)),
+                    pill(s.trigger + (if (s.auto) "  ⚡" else ""), primary, Color.rgb(232, 235, 250)),
                     LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
                 )
                 if (s.group.isNotBlank()) pills.addView(pill(s.group, sub, Color.rgb(238, 239, 243)))
@@ -423,8 +424,7 @@ class MainActivity : Activity() {
             .setTitle("Remove prefix from triggers")
             .setMessage(
                 "Removes this prefix from the start of every trigger, so zmob becomes mob. " +
-                    "Short results such as \"car\" or \"pin\" will then react whenever you type them. " +
-                    "Turn off auto-expand if that gets in the way."
+                    "Only snippets marked auto-expand react while you type."
             )
             .setView(box)
             .setPositiveButton("Remove") { _, _ ->
@@ -484,6 +484,10 @@ class MainActivity : Activity() {
             hint = "Trigger to type (optional; same trigger on several snippets = numbered choices)"
             setText(s?.trigger ?: "")
         }
+        val au = CheckBox(this).apply {
+            text = "Auto-expand when typed (autocorrect style)"
+            isChecked = s?.auto ?: false
+        }
         val tx = EditText(this).apply {
             hint = "Text to insert"
             minLines = 4
@@ -494,7 +498,7 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
-            addView(ab); addView(gr); addView(tr); addView(tx)
+            addView(ab); addView(gr); addView(tr); addView(au); addView(tx)
         }
         AlertDialog.Builder(this)
             .setTitle(if (s == null) "New snippet" else "Edit snippet")
@@ -503,8 +507,8 @@ class MainActivity : Activity() {
                 val a = ab.text.toString().trim()
                 val t = tx.text.toString()
                 if (a.isEmpty() && t.isEmpty()) return@setPositiveButton
-                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim()))
-                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim() }
+                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim(), au.isChecked))
+                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim(); s.auto = au.isChecked }
                 Store.save(this); refresh()
             }
             .setNegativeButton("Cancel", null)
