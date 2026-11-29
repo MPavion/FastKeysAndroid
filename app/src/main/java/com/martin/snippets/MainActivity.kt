@@ -51,7 +51,6 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
 
     private val reqImport = 1
-    private val reqExport = 2
     private val reqTree = 3
     private val reqFdb = 4
     private val reqWords = 5
@@ -59,6 +58,8 @@ class MainActivity : Activity() {
     private val reqRestore = 7
     private lateinit var wordsSwitch: Switch
     private lateinit var hapticSwitch: Switch
+    private lateinit var skipVal: TextView
+    private lateinit var gamesSwitch: Switch
     private lateinit var wordsVal: TextView
     private lateinit var fdbVal: TextView
 
@@ -182,6 +183,24 @@ class MainActivity : Activity() {
         body.addView(typing)
         body.addView(note("Word suggestions use your list (one word per line, e.g. FastKeys's English Common Words.txt) plus words from your unlocked snippets. Locked snippets are never used."))
 
+        // ---- apps to skip
+        body.addView(sectionLabel("APPS TO SKIP"))
+        val skip = card()
+        skipVal = valueRow(skip, "Don't run in these apps") { pickSkipApps() }
+        skip.addView(divider())
+        actionRow(skip, "Skip the app I was just in") {
+            val p = Store.appPkg
+            if (p.isBlank()) Toast.makeText(this, "Open the picker in that app first.", Toast.LENGTH_LONG).show()
+            else { Store.setSkipped(this, Store.skipped(this) + p); refresh(); Toast.makeText(this, "Skipping $p", Toast.LENGTH_SHORT).show() }
+        }
+        skip.addView(divider())
+        gamesSwitch = switchRow(
+            skip, "Skip games",
+            "Never show the tab, square or suggestions in apps Android lists as games"
+        ) { Store.setSkipGames(this, it) }
+        body.addView(skip)
+        body.addView(note("In a skipped app nothing is shown and nothing you type is read."))
+
         // ---- data
         body.addView(sectionLabel("DATA"))
         val data = card()
@@ -190,16 +209,6 @@ class MainActivity : Activity() {
                 Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
                 }, reqImport
-            )
-        }
-        data.addView(divider())
-        actionRow(data, "Export CSV") {
-            startActivityForResult(
-                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "text/csv"
-                    putExtra(Intent.EXTRA_TITLE, Store.FILE)
-                }, reqExport
             )
         }
         data.addView(divider())
@@ -234,8 +243,6 @@ class MainActivity : Activity() {
                     }.show()
             } else pickFdb()
         }
-        data.addView(divider())
-        actionRow(data, "Remove prefix from all triggers…") { stripPrefix() }
         body.addView(data)
 
         // ---- locked snippets (PIN)
@@ -411,6 +418,31 @@ class MainActivity : Activity() {
         return s?.contains(packageName) == true
     }
 
+    /** Tick the apps the service should ignore. Lists apps that have a launcher icon. */
+    private fun pickSkipApps() {
+        val pm = packageManager
+        val apps = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        ).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .filter { it.first != packageName }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+        val have = Store.skipped(this)
+        // keep skipped packages that are not in the launcher list (e.g. hidden or removed apps)
+        val extra = have.filter { p -> apps.none { it.first == p } }
+        val all = apps + extra.map { it to it }
+        val checked = BooleanArray(all.size) { all[it].first in have }
+        AlertDialog.Builder(this)
+            .setTitle("Don't run in these apps")
+            .setMultiChoiceItems(all.map { it.second }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Save") { _, _ ->
+                Store.setSkipped(this, all.indices.filter { checked[it] }.map { all[it].first }.toSet())
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun pickWords() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
@@ -451,6 +483,8 @@ class MainActivity : Activity() {
         autoSwitch.isChecked = Store.autoExpand(this)
         wordsSwitch.isChecked = Store.wordsOn(this)
         hapticSwitch.isChecked = Store.haptics(this)
+        gamesSwitch.isChecked = Store.skipGames(this)
+        skipVal.text = Store.skipped(this).size.let { if (it == 0) "None" else "$it apps" }
         wordsVal.text = if (Store.wordlistUri(this) != null) "In use" else "Not set"
         renderList()
     }
@@ -514,38 +548,6 @@ class MainActivity : Activity() {
     }
 
     // ===== dialogs ==========================================================================
-
-    private fun stripPrefix() {
-        val et = EditText(this).apply { setText("z"); setSingleLine() }
-        val box = LinearLayout(this).apply {
-            setPadding(px(20), px(8), px(20), 0)
-            addView(et, LinearLayout.LayoutParams(-1, -2))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Remove prefix from triggers")
-            .setMessage(
-                "Removes this prefix from the start of every trigger, so zmob becomes mob. " +
-                    "Short results such as \"car\" or \"pin\" will then react whenever you type them. " +
-                    "Turn off auto-expand if that gets in the way."
-            )
-            .setView(box)
-            .setPositiveButton("Remove") { _, _ ->
-                val p = et.text.toString().trim().lowercase()
-                if (p.isEmpty()) return@setPositiveButton
-                var n = 0
-                Store.items.forEach { s ->
-                    if (s.trigger.length > p.length && s.trigger.lowercase().startsWith(p)) {
-                        s.trigger = s.trigger.substring(p.length)
-                        n++
-                    }
-                }
-                Store.save(this)
-                refresh()
-                Toast.makeText(this, "Updated $n triggers", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
 
     private fun pickMode() {
         AlertDialog.Builder(this)
@@ -711,12 +713,6 @@ class MainActivity : Activity() {
                 } ?: return
                 val n = Store.importCsv(this, text)
                 Toast.makeText(this, "Imported $n snippets", Toast.LENGTH_SHORT).show()
-            }
-            reqExport -> {
-                contentResolver.openOutputStream(uri, "wt")?.use {
-                    it.write(Store.toCsv().toByteArray(Charsets.UTF_8))
-                }
-                Toast.makeText(this, "Exported ${Store.items.size} snippets", Toast.LENGTH_SHORT).show()
             }
             reqWords -> {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -3,6 +3,14 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- lets the app list launcher apps for the "apps to skip" picker, without the broad all-packages permission -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:label="@string/app_name"

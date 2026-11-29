@@ -84,6 +84,10 @@ class SnippetService : AccessibilityService() {
             }
             return
         }
+        if (Store.isSkipped(this, Store.appPkg)) {   // a skipped app: show nothing, read nothing
+            hideTrigger(); hidePanel(); hideBar()
+            return
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> { onTyped(event); return }
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {

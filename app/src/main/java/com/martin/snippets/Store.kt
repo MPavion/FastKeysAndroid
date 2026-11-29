@@ -136,6 +136,23 @@ object Store {
         s.sensitive || lockPrefixes.any { s.trigger.lowercase().startsWith(it) } ||
             (s.group.isNotBlank() && s.group.trim().lowercase() in lockGroups)
 
+    // ---- apps to skip: nothing is shown or read in these ----
+    fun skipped(c: Context): Set<String> = prefs(c).getStringSet("skip_apps", emptySet()) ?: emptySet()
+    fun setSkipped(c: Context, v: Set<String>) { prefs(c).edit().putStringSet("skip_apps", v).apply(); gameCache.clear() }
+    fun skipGames(c: Context): Boolean = prefs(c).getBoolean("skip_games", false)
+    fun setSkipGames(c: Context, v: Boolean) = prefs(c).edit().putBoolean("skip_games", v).apply()
+    private val gameCache = HashMap<String, Boolean>()
+    private fun isGame(c: Context, pkg: String): Boolean = gameCache.getOrPut(pkg) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val i = c.packageManager.getApplicationInfo(pkg, 0)
+            i.category == android.content.pm.ApplicationInfo.CATEGORY_GAME ||
+                (i.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0
+        }.getOrDefault(false)
+    }
+    fun isSkipped(c: Context, pkg: String): Boolean =
+        pkg.isNotEmpty() && (pkg in skipped(c) || (skipGames(c) && isGame(c, pkg)))
+
     // ---- use counts and pins ----
     private fun key(s: Snippet) = (s.trigger + "|" + s.abbr).lowercase()
     fun useCount(c: Context, s: Snippet): Int = prefs(c).getInt("use:" + key(s), 0)

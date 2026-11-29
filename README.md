@@ -54,6 +54,11 @@ trigger; `sensitive` (1) locks that snippet behind the PIN; `apps` limits it to 
 `[Label]` placeholders in a snippet open a small form before inserting. A field labelled Date or Time opens
 the Android date or time picker.
 
+## Apps to skip
+Under "Apps to skip", tick any apps (a banking app, say) where FastKeys Android should do nothing: no tab, no square,
+no suggestions, and nothing you type is read. "Skip the app I was just in" adds the last app you used, and
+"Skip games" skips every app Android lists as a game.
+
 ## Haptic feedback
 A short buzz when the picker or app opens, and when you pick up and drop the edge tab or corner square. Switch it off under Typing.
 
