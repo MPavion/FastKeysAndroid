@@ -11,8 +11,18 @@ android {
         applicationId = "com.martin.snippets"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.13"
+        versionCode = 14
+        versionName = "0.14"
+    }
+
+    // Fixed signing key so every build installs over the last one (no uninstall needed).
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("fastkeys.keystore")
+            storePassword = "REMOVED"
+            keyAlias = "fastkeys"
+            keyPassword = "REMOVED"
+        }
     }
 
     buildTypes {

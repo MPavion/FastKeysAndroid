@@ -47,4 +47,5 @@ parts of `%INPUT_...%` and `%SELECT_...%`, and lines starting `/` are alternativ
 - British English in user-facing text. Keep the UI plain and short; do not rely on colour alone (the owner is colourblind).
 - Bump `versionCode` and `versionName` in `app/build.gradle.kts` when behaviour changes.
 - Commit trailers: follow the session's attribution instructions.
+- `app/fastkeys.keystore` is committed on purpose: a fixed signing key so updates install over the old app. Never change or regenerate it (that forces an uninstall).
 - Private repo. Do not commit real snippet data, PINs or the owner's `.fdb`.
