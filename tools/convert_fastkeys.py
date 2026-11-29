@@ -5,8 +5,9 @@ Usage:
   python3 -I convert_fastkeys.py --fdb "Team Sharing Texts.fdb" \
       --fkp "Team Sharing Texts/Phrase files/Common Abbreviations.fkp" ... --out outdir
 
-Output columns: abbreviation (display name), expansion, group, trigger (original FastKeys abbreviation).
-Credentials and government/tax IDs are skipped by default (see SENSITIVE_* below).
+Output columns: abbreviation (display name), expansion, group, trigger, auto, sensitive.
+Triggers starting coding-api or personal- (and the legacy z-prefixed ID triggers below) are flagged
+sensitive: the app hides them behind the PIN lock. Triggers in AUTO_TRIGGERS expand on space.
 """
 import argparse
 import csv
@@ -14,12 +15,21 @@ import os
 import re
 import sys
 
-# FastKeys abbreviations whose content is a credential or personal/government ID.
-SENSITIVE_ABBR = {
+# Triggers whose content is a credential or personal/government ID: locked behind the app's PIN.
+SENSITIVE_PREFIXES = ("coding-api", "personal-")
+SENSITIVE_ABBR = {   # legacy z-prefixed triggers from older settings files
     "zpaye", "zcompanyhousecode", "zeori", "zgovernmentid", "ztaxpayersid", "zvat",
     "zcompanieshousepersonalcode", "zduns", "zdriver", "znational", "znhs", "zpassm", "zlibrary",
 }
-SENSITIVE_GROUPS = {"Coding"}  # the group holding API keys
+SENSITIVE_GROUPS = {"Coding"}  # legacy group holding API keys
+# Snippets that expand as soon as the trigger is typed and followed by a space.
+AUTO_TRIGGERS = {"sigper", "bwm", ":'", ":(", ":)", "runnypoo"}
+
+
+def is_sensitive(trigger, group=""):
+    t = trigger.lower()
+    return t.startswith(SENSITIVE_PREFIXES) or t in SENSITIVE_ABBR or group in SENSITIVE_GROUPS
+
 
 SEP = "•"        # bullet between fields
 NEWLINE = "¶"    # pilcrow = line break inside a snippet
@@ -73,42 +83,46 @@ def label_for(name: str, chunk: str, n: int, total: int) -> str:
 
 
 def convert_fdb(path):
-    raw = open(path, encoding="utf-8-sig").read().splitlines()
-    groups = None
+    """Read the Snippets block (third block) of a FastKeys settings file."""
+    lines = open(path, encoding="utf-8-sig").read().splitlines()
+    blocks, cur = [], []
+    for ln in lines:
+        cur.append(ln)
+        if ln.strip() == END_MARK:
+            blocks.append(cur)
+            cur = []
+    if len(blocks) < 3:
+        raise SystemExit("Not a FastKeys settings file: expected 5 blocks, found %d" % len(blocks))
+    blk = blocks[2]
+    groups = blk[0].split("|")
+    rows, skipped = [], {"commands": 0, "phrase_files": 0, "locked": []}
     section = 0
-    rows, skipped = [], {"commands": 0, "sensitive": [], "phrase_files": 0}
-    seen_groups_line = False
-    for line in raw:
-        if line.strip() == END_MARK and rows:   # end marker after the first block of entries
+    for line in blk[2:]:
+        if line.strip() == END_MARK:
             break
-        if not seen_groups_line and "|" in line and SEP not in line:
-            groups = line.split("|")
-            seen_groups_line = True
-            continue
-        if not seen_groups_line:
-            continue
-        if line.strip() == GROUP_MARK:
+        if line.strip() == "→":
             section += 1
             continue
         parts = line.split(SEP)
         if len(parts) < 13 or parts[0] not in ("0", "1"):
             continue
         abbr, text, name, typ = parts[1], parts[2], parts[11], parts[12]
-        group = groups[section] if groups and section < len(groups) else ""
+        group = groups[section] if section < len(groups) else ""
         if typ == "Phrase File":
             skipped["phrase_files"] += 1
             continue
-        if typ != "Send":
+        if typ != "Send" or not abbr:
             skipped["commands"] += 1
             continue
-        if abbr in SENSITIVE_ABBR or group in SENSITIVE_GROUPS:
-            skipped["sensitive"].append(name)
-            continue
+        locked = is_sensitive(abbr, group)
+        if locked:
+            skipped["locked"].append(name)
         text = placeholders(clean_text(text))
-        name = placeholders(name.replace(" ", " "))
+        name = placeholders(name.replace("\u00a0", " "))
         chunks = [c.rstrip("\n") for c in split_alternatives(text)]
         for i, c in enumerate(chunks, 1):
-            row = [label_for(name or abbr, c, i, len(chunks)), c, group, abbr]
+            row = [label_for(name or abbr, c, i, len(chunks)), c, group, abbr,
+                   "1" if abbr in AUTO_TRIGGERS else "", "1" if locked else ""]
             if row not in rows:
                 rows.append(row)
     return rows, skipped
@@ -134,7 +148,7 @@ def convert_fkp(path, group):
 def write_csv(path, rows):
     with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, lineterminator="\r\n")
-        w.writerow(["abbreviation", "expansion", "group", "trigger"])
+        w.writerow(["abbreviation", "expansion", "group", "trigger", "auto", "sensitive"][:len(rows[0]) if rows else 4])
         w.writerows(rows)
 
 
@@ -156,7 +170,7 @@ def main():
         write_csv(os.path.join(a.out, "snippets.csv"), rows)
         print(f"snippets.csv: {len(rows)} snippets")
         print(f"skipped: {sk['commands']} macros/commands, {sk['phrase_files']} phrase-file links")
-        print("skipped as sensitive:", "; ".join(sk["sensitive"]))
+        print("locked behind PIN:", "; ".join(sk["locked"]))
     for p in a.fkp:
         g = os.path.splitext(os.path.basename(p))[0]
         rows = convert_fkp(p, g)
