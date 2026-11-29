@@ -601,7 +601,7 @@ class SnippetService : AccessibilityService() {
 
     private fun matches(q: String): List<Snippet> {
         val toks = q.lowercase().split(' ', '\n').filter { it.isNotEmpty() }
-        if (toks.isEmpty()) return Store.items.toList()
+        if (toks.isEmpty()) return Store.visible().toList()
         val first = toks[0]
         fun score(s: Snippet): Int {
             val t = s.trigger.lowercase()
@@ -615,7 +615,7 @@ class SnippetService : AccessibilityService() {
                 else -> 5
             }
         }
-        return Store.items
+        return Store.visible()
             .filter { s ->
                 val hay = (s.trigger + " " + s.abbr + " " + lead(s)).lowercase()
                 toks.all { hay.contains(it) }
@@ -694,7 +694,7 @@ class SnippetService : AccessibilityService() {
             }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
         }
         chip("All", null)
-        Store.items.map { it.group }.filter { it.isNotBlank() }.distinct().sorted().forEach { chip(it, it) }
+        Store.visible().map { it.group }.filter { it.isNotBlank() }.distinct().sorted().forEach { chip(it, it) }
 
         fill = {
             list.removeAllViews()
@@ -1100,12 +1100,12 @@ class SnippetService : AccessibilityService() {
             }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
         }
         chip("All", null)
-        Store.items.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
+        Store.visible().map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
             .forEach { chip(it, it) }
 
         fill = {
             list.removeAllViews()
-            val shown = Store.items.filter { selected == null || it.group == selected }
+            val shown = Store.visible().filter { selected == null || it.group == selected }
             if (shown.isEmpty()) {
                 list.addView(TextView(this).apply {
                     text = "No snippets yet. Add some in the app."

@@ -52,6 +52,8 @@ class MainActivity : Activity() {
     private val reqImport = 1
     private val reqExport = 2
     private val reqTree = 3
+    private val reqFdb = 4
+    private lateinit var fdbVal: TextView
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -180,6 +182,15 @@ class MainActivity : Activity() {
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 )
             }, reqTree)
+        }
+        data.addView(divider())
+        fdbVal = valueRow(data, "FastKeys file (.fdb)") {
+            if (Store.fdbUri(this) != null) {
+                AlertDialog.Builder(this).setTitle("FastKeys file")
+                    .setItems(arrayOf("Choose a different file", "Stop reading it")) { _, i ->
+                        if (i == 0) pickFdb() else { Store.setFdbUri(this, null); Store.load(this); refresh() }
+                    }.show()
+            } else pickFdb()
         }
         data.addView(divider())
         actionRow(data, "Remove prefix from all triggers…") { stripPrefix() }
@@ -342,6 +353,14 @@ class MainActivity : Activity() {
         return s?.contains(packageName) == true
     }
 
+    private fun pickFdb() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }, reqFdb)
+    }
+
     private fun refresh() {
         val on = serviceEnabled()
         statusDot.background = GradientDrawable().apply {
@@ -359,6 +378,7 @@ class MainActivity : Activity() {
         sideVal.text = if (Store.edgeSide(this) == 1) "Right" else "Left"
         cornerVal.text = corners[Store.corner(this)]
         cornerOpenVal.text = if (Store.cornerFull(this)) "Full-screen search" else "Compact list"
+        fdbVal.text = if (Store.fdbUri(this) != null) "${Store.fdbCount()} snippets" else "Not set"
         syncVal.text = if (Store.syncUri(this) != null) "Syncing" else "Not set"
 
         typingSwitch.isChecked = Store.typing(this)
@@ -368,10 +388,10 @@ class MainActivity : Activity() {
 
     private fun renderList() {
         val q = search.text.toString().trim().lowercase()
-        val shown = Store.items.filter {
+        val shown = Store.visible().filter {
             q.isEmpty() || (it.abbr + " " + it.trigger + " " + it.group).lowercase().contains(q)
         }
-        countLabel.text = "SNIPPETS  ·  ${Store.items.size}"
+        countLabel.text = "SNIPPETS  ·  ${Store.visible().size}"
         list.removeAllViews()
         if (shown.isEmpty()) {
             list.addView(TextView(this).apply {
@@ -416,7 +436,10 @@ class MainActivity : Activity() {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
-            tappable(c) { edit(s) }
+            tappable(c) {
+                if (s.fk) Toast.makeText(this, "From FastKeys. Edit it there and it updates here.", Toast.LENGTH_LONG).show()
+                else edit(s)
+            }
             list.addView(c)
         }
     }
@@ -582,6 +605,13 @@ class MainActivity : Activity() {
                     it.write(Store.toCsv().toByteArray(Charsets.UTF_8))
                 }
                 Toast.makeText(this, "Exported ${Store.items.size} snippets", Toast.LENGTH_SHORT).show()
+            }
+            reqFdb -> {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Store.setFdbUri(this, uri.toString())
+                Store.load(this)
+                if (Store.fdbCount() == 0)
+                    Toast.makeText(this, "No snippets found. Is that the FastKeys settings file?", Toast.LENGTH_LONG).show()
             }
             reqTree -> {
                 contentResolver.takePersistableUriPermission(

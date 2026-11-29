@@ -10,7 +10,7 @@ import java.io.File
 data class Snippet(
     var abbr: String, var text: String, var group: String = "", var trigger: String = "",
     var auto: Boolean = false, var sensitive: Boolean = false
-)
+) { /** Comes from the FastKeys file: read-only here, never written to the CSV. */ var fk: Boolean = false }
 
 /**
  * Snippets live in a local snippets.csv. If a sync folder is chosen (any folder kept in sync by
@@ -20,6 +20,8 @@ data class Snippet(
 object Store {
     const val FILE = "snippets.csv"
     val items = mutableListOf<Snippet>()
+    /** Items to show and search: everything except local copies hidden by a FastKeys snippet with the same trigger. */
+    fun visible(): List<Snippet> = items.filter { !shadowed(it) }
 
     private var stamp = -1L
     private var lastPull = 0L
@@ -47,6 +49,45 @@ object Store {
 
     fun syncUri(c: Context): String? = prefs(c).getString("sync_uri", null)
     fun setSyncUri(c: Context, v: String?) = prefs(c).edit().putString("sync_uri", v).apply()
+
+    /** The live FastKeys settings file (.fdb), chosen once. Re-read only when its modified time changes. */
+    fun fdbUri(c: Context): String? = prefs(c).getString("fdb_uri", null)
+    fun setFdbUri(c: Context, v: String?) {
+        prefs(c).edit().putString("fdb_uri", v).putLong("fdb_stamp", -1L).apply()
+        if (v == null) { fdbItems = emptyList(); fdbCache(c).delete() }
+    }
+    fun fdbCount(): Int = fdbItems.size
+    private var fdbItems: List<Snippet> = emptyList()
+    private var fdbLoaded = false
+    private fun fdbCache(c: Context) = File(c.filesDir, "fastkeys-cache.fdb")
+
+    /** Returns true if the item list changed. Reads the file only if its modified time differs from last import. */
+    private fun refreshFdb(c: Context): Boolean {
+        val u = fdbUri(c) ?: return if (fdbItems.isNotEmpty()) { fdbItems = emptyList(); true } else false
+        var changed = false
+        runCatching {
+            val d = DocumentFile.fromSingleUri(c, Uri.parse(u))
+            val lm = d?.lastModified() ?: 0L
+            if (d != null && d.exists() && (lm != prefs(c).getLong("fdb_stamp", -1L) || !fdbCache(c).exists())) {
+                val txt = c.contentResolver.openInputStream(d.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                if (txt != null) {
+                    val parsed = Fdb.parse(txt)           // throws if not a FastKeys file: cache untouched
+                    fdbCache(c).writeText(txt)
+                    prefs(c).edit().putLong("fdb_stamp", lm).apply()
+                    fdbItems = parsed; fdbLoaded = true; changed = true
+                }
+            }
+        }
+        if (!fdbLoaded) {   // first run after launch: use the cached copy if reading failed or nothing changed
+            runCatching { if (fdbCache(c).exists()) { fdbItems = Fdb.parse(fdbCache(c).readText()); changed = true } }
+            fdbLoaded = true
+        }
+        return changed
+    }
+
+    /** Local item hidden because FastKeys defines the same trigger. */
+    fun shadowed(s: Snippet): Boolean = !s.fk && s.trigger.isNotBlank() && fdbTriggers.contains(s.trigger.trim().lowercase())
+    private var fdbTriggers: Set<String> = emptySet()
 
     /** Typed-trigger suggestions on/off, and auto-expand of single-variant triggers on space. */
     fun typing(c: Context): Boolean = prefs(c).getBoolean("typing", true)
@@ -92,7 +133,7 @@ object Store {
 
     fun toCsv(): String = Csv.write(
         listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto", "sensitive")) +
-            items.map {
+            items.filter { !it.fk }.map {
                 listOf(it.abbr, it.text, it.group, it.trigger,
                     if (it.auto) "1" else "", if (it.sensitive) "1" else "")
             }
@@ -118,6 +159,7 @@ object Store {
     fun load(c: Context) {
         runCatching { pull(c) }
         lastPull = System.currentTimeMillis()
+        refreshFdb(c)
         readLocal(c)
     }
 
@@ -125,6 +167,7 @@ object Store {
         items.clear()
         val f = local(c)
         if (f.exists()) items.addAll(parseCsv(f.readText()))
+        items.addAll(fdbItems)
         stamp = if (f.exists()) f.lastModified() else 0L
         rebuild()
     }
@@ -135,6 +178,7 @@ object Store {
         if (now - lastPull > 30_000) {
             lastPull = now
             runCatching { pull(c) }
+            if (refreshFdb(c)) stamp = -1L
         }
         val f = local(c)
         val m = if (f.exists()) f.lastModified() else 0L
@@ -142,7 +186,8 @@ object Store {
     }
 
     private fun rebuild() {
-        index = items.filter { it.trigger.isNotBlank() }.groupBy { it.trigger.trim().lowercase() }
+        fdbTriggers = items.filter { it.fk }.map { it.trigger.trim().lowercase() }.toSet()
+        index = items.filter { it.trigger.isNotBlank() && !shadowed(it) }.groupBy { it.trigger.trim().lowercase() }
         maxTrigger = (index.keys.maxOfOrNull { it.length } ?: 0).coerceAtMost(64)
     }
 
@@ -173,7 +218,7 @@ object Store {
     fun importCsv(c: Context, text: String): Int {
         val incoming = parseCsv(text)
         for (n in incoming) {
-            val ex = items.find { it.abbr == n.abbr }
+            val ex = items.find { !it.fk && it.abbr == n.abbr }
             if (ex != null) {
                 ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto; ex.sensitive = n.sensitive
             } else items.add(n)
