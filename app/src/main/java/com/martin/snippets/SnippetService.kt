@@ -276,9 +276,23 @@ class SnippetService : AccessibilityService() {
         val m = Store.matchAtEnd(this, before)
         if (m != null && m.second.size >= 2) {   // numbered choices only for shared triggers
             showBar(node, m.first, cur, before.substring(m.first), m.second)
-        } else if (!showWords(node, before, cur)) {
+        } else if (!showKeywords(node, before, cur) && !showWords(node, before, cur)) {
             hideBar()
         }
+    }
+
+    /** Short key letter (e.g. z): while a word starting with it is typed, offer the triggers that match so far. */
+    private fun showKeywords(node: AccessibilityNodeInfo, before: String, cur: Int): Boolean {
+        val letters = Store.keyLetters(this)
+        if (letters.isEmpty()) return false
+        var ws = before.length
+        while (ws > 0 && (before[ws - 1].isLetterOrDigit() || before[ws - 1] == '-' || before[ws - 1] == '_')) ws--
+        val word = before.substring(ws)
+        if (word.length < 2 || word[0].lowercaseChar() !in letters) return false
+        val found = Store.prefixMatches(this, word)
+        if (found.isEmpty()) return false
+        showBar(node, ws, cur, word, found, prefix = true)
+        return true
     }
 
     // ===== word suggestions =================================================================
@@ -368,7 +382,8 @@ class SnippetService : AccessibilityService() {
     }.getOrNull()
 
     private fun showBar(
-        node: AccessibilityNodeInfo, start: Int, cur: Int, trig: String, list: List<Snippet>
+        node: AccessibilityNodeInfo, start: Int, cur: Int, trig: String, list: List<Snippet>,
+        prefix: Boolean = false
     ) {
         barCursor = cur
         if (bar != null && barTrig == trig && barStart == start) return
@@ -386,7 +401,7 @@ class SnippetService : AccessibilityService() {
             }
             elevation = px(8).toFloat()
         }
-        val hint = if (list.size <= 9) "type 1-${list.size} or tap" else "type 1-9 or tap"
+        val hint = if (prefix) "tap to insert" else if (list.size <= 9) "type 1-${list.size} or tap" else "type 1-9 or tap"
         root.addView(TextView(this).apply {
             text = "$trig  ·  $hint"
             textSize = 12f
@@ -402,24 +417,38 @@ class SnippetService : AccessibilityService() {
                 setPadding(px(4), px(6), px(4), px(6))
                 setOnClickListener { pick(node, s) }
             }
-            row.addView(TextView(this).apply {
-                text = if (i < 9) "${i + 1}" else "•"
-                textSize = 14f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(60, 90, 160))
-                    cornerRadius = px(12).toFloat()
-                }
-            }, LinearLayout.LayoutParams(px(24), px(24)).apply { rightMargin = px(10) })
-            row.addView(TextView(this).apply {
-                text = shownText(s)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                textSize = 15f
-                setTextColor(Color.BLACK)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (prefix) {
+                val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(pill(s.trigger, uiPrimary, Color.rgb(232, 235, 250)),
+                    LinearLayout.LayoutParams(-2, -2))
+                col.addView(TextView(this).apply {
+                    text = shownText(s).replace("\n", " ")
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    textSize = 14f
+                    setTextColor(uiSub)
+                })
+                row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            } else {
+                row.addView(TextView(this).apply {
+                    text = if (i < 9) "${i + 1}" else "•"
+                    textSize = 14f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(60, 90, 160))
+                        cornerRadius = px(12).toFloat()
+                    }
+                }, LinearLayout.LayoutParams(px(24), px(24)).apply { rightMargin = px(10) })
+                row.addView(TextView(this).apply {
+                    text = shownText(s)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    textSize = 15f
+                    setTextColor(Color.BLACK)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
             rows.addView(row)
         }
         val scroll = ScrollView(this).apply { addView(rows) }
@@ -431,7 +460,7 @@ class SnippetService : AccessibilityService() {
         val shown = minOf(list.size, 6)
         val lp = WindowManager.LayoutParams(
             (dm.widthPixels * 0.94).toInt(),
-            px(30) + shown * px(38) + px(12),
+            px(30) + shown * px(if (prefix) 56 else 38) + px(12),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

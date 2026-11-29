@@ -123,6 +123,20 @@ object Store {
     fun haptics(c: Context): Boolean = prefs(c).getBoolean("haptics", true)
     fun setHaptics(c: Context, v: Boolean) = prefs(c).edit().putBoolean("haptics", v).apply()
 
+    /** Short key letters (e.g. "z, x"): a word starting with one shows matching triggers as you type it. */
+    fun keyLettersText(c: Context): String = prefs(c).getString("key_letters", "")!!
+    fun setKeyLetters(c: Context, v: String) = prefs(c).edit().putString("key_letters", v).apply()
+    fun keyLetters(c: Context): Set<Char> =
+        keyLettersText(c).lowercase().filter { !it.isWhitespace() && it != ',' }.toSet()
+
+    /** Snippets whose trigger starts with [typed] (case-insensitive), most used first. */
+    fun prefixMatches(c: Context, typed: String, n: Int = 8): List<Snippet> {
+        ensureFresh(c)
+        val t = typed.lowercase()
+        return ranked(c, active().filter { it.trigger.isNotBlank() && it.trigger.lowercase().startsWith(t) })
+            .distinctBy { it.trigger.lowercase() + "\u0000" + it.text }.take(n)
+    }
+
     fun typing(c: Context): Boolean = prefs(c).getBoolean("typing", true)
     fun setTyping(c: Context, v: Boolean) = prefs(c).edit().putBoolean("typing", v).apply()
     fun autoExpand(c: Context): Boolean = prefs(c).getBoolean("auto_expand", true)
