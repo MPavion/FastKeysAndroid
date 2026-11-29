@@ -5,7 +5,11 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
-data class Snippet(var abbr: String, var text: String, var group: String = "", var trigger: String = "")
+/** [auto]: expand as soon as the trigger is typed and followed by a space or punctuation (autocorrect style). */
+data class Snippet(
+    var abbr: String, var text: String, var group: String = "", var trigger: String = "",
+    var auto: Boolean = false
+)
 
 /**
  * Snippets live in a local snippets.csv. If a sync folder is chosen (any folder kept in sync by
@@ -50,8 +54,8 @@ object Store {
     fun setAutoExpand(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_expand", v).apply()
 
     fun toCsv(): String = Csv.write(
-        listOf(listOf("abbreviation", "expansion", "group", "trigger")) +
-            items.map { listOf(it.abbr, it.text, it.group, it.trigger) }
+        listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto")) +
+            items.map { listOf(it.abbr, it.text, it.group, it.trigger, if (it.auto) "1" else "") }
     )
 
     fun parseCsv(text: String): List<Snippet> {
@@ -62,7 +66,12 @@ object Store {
         val body = if (hasHeader) rows.drop(1) else rows
         return body
             .filter { it.size >= 2 && (it[0].isNotBlank() || it[1].isNotBlank()) }
-            .map { Snippet(it[0], it[1], it.getOrElse(2) { "" }, it.getOrElse(3) { "" }) }
+            .map {
+                Snippet(
+                    it[0], it[1], it.getOrElse(2) { "" }, it.getOrElse(3) { "" },
+                    it.getOrElse(4) { "" }.trim().lowercase() in setOf("1", "yes", "true", "auto")
+                )
+            }
     }
 
     fun load(c: Context) {
@@ -125,7 +134,7 @@ object Store {
         for (n in incoming) {
             val ex = items.find { it.abbr == n.abbr }
             if (ex != null) {
-                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger
+                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto
             } else items.add(n)
         }
         save(c)
