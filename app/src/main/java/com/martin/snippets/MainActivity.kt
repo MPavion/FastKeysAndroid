@@ -134,6 +134,20 @@ class MainActivity : Activity() {
         })
         body.addView(status)
 
+        // ---- FastKeys file first: this is where most snippets come from
+        body.addView(sectionLabel("YOUR SNIPPETS FILE"))
+        val fdbCard = card()
+        fdbVal = valueRow(fdbCard, "FastKeys file (.fdb)") {
+            if (Store.fdbUri(this) != null) {
+                AlertDialog.Builder(this).setTitle("FastKeys file")
+                    .setItems(arrayOf("Choose a different file", "Stop reading it")) { _, i ->
+                        if (i == 0) pickFdb() else { Store.setFdbUri(this, null); Store.load(this); refresh() }
+                    }.show()
+            } else pickFdb()
+        }
+        body.addView(fdbCard)
+        body.addView(note("Choose your FastKeys settings file once. Press and hold any setting for a hint."))
+
         // ---- triggers
         body.addView(sectionLabel("TRIGGERS"))
         val trig = card()
@@ -231,15 +245,6 @@ class MainActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
             }, reqRestore)
         }
-        data.addView(divider())
-        fdbVal = valueRow(data, "FastKeys file (.fdb)") {
-            if (Store.fdbUri(this) != null) {
-                AlertDialog.Builder(this).setTitle("FastKeys file")
-                    .setItems(arrayOf("Choose a different file", "Stop reading it")) { _, i ->
-                        if (i == 0) pickFdb() else { Store.setFdbUri(this, null); Store.load(this); refresh() }
-                    }.show()
-            } else pickFdb()
-        }
         body.addView(data)
 
         // ---- locked snippets (PIN)
@@ -263,6 +268,18 @@ class MainActivity : Activity() {
         body.addView(snipCard)
         countNote = note("")
         body.addView(countNote)
+
+        // ---- help
+        body.addView(sectionLabel("HELP"))
+        val helpCard = card()
+        actionRow(helpCard, "How to use the app") { helpDialog() }
+        helpCard.addView(divider())
+        actionRow(helpCard, "Typing a trigger") { helpDialog(1) }
+        helpCard.addView(divider())
+        actionRow(helpCard, "Locked snippets and the PIN") { helpDialog(2) }
+        helpCard.addView(divider())
+        actionRow(helpCard, "Placeholders like {date}") { helpDialog(3) }
+        body.addView(helpCard)
 
         // ---- about
         body.addView(sectionLabel("ABOUT"))
@@ -348,6 +365,27 @@ class MainActivity : Activity() {
         v.setOnClickListener { onClick() }
     }
 
+    private val tips = mapOf(
+        "FastKeys file (.fdb)" to "Your FastKeys settings file. Snippets are read from it and refresh when it changes. The app never edits it.",
+        "Swipe trigger" to "How you open the snippet picker: a corner square, an edge tab, or both.",
+        "Edge tab side" to "Which side of the screen the edge tab sits on.",
+        "Edge tab size" to "Small, medium or large. Drag the tab up or down to move it.",
+        "Corner square" to "Which corner has the swipe square.",
+        "Corner swipe opens" to "Compact list for a quick pick, or full-screen search for everything.",
+        "Word list file (.txt)" to "Optional list of words, one per line, used for word suggestions.",
+        "Don't run in these apps" to "The app stays silent in the apps you choose, such as banking apps.",
+        "Skip the app I was just in" to "Adds the last app you used to the skip list.",
+        "Import CSV" to "Add snippets from a CSV file with name, text, group and trigger columns.",
+        "Export for FastKeys (Excel files in a zip)" to "One Excel file per group, ready for FastKeys Import > Microsoft Excel.",
+        "Back up settings" to "Saves your settings and phone-added snippets. The PIN is not included.",
+        "Restore settings" to "Loads a backup made with Back up settings.",
+        "Set or change PIN" to "A 4-digit PIN that unlocks locked snippets for 15 minutes.",
+        "Choose what is locked…" to "Lock snippets by trigger prefix or by group. Nothing is locked by default.",
+        "Lock now" to "Locks everything again straight away.",
+        "Added on this phone" to "Snippets you added here. Tap one to edit or delete it. FastKeys snippets are edited in FastKeys.",
+        "+  Add snippet" to "Create a snippet on this phone."
+    )
+
     private fun rowBase() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -372,6 +410,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         r.addView(v, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(12) })
+        r.tooltipText = tips[title]
         tappable(r, onClick)
         parent.addView(r)
         return v
@@ -381,6 +420,7 @@ class MainActivity : Activity() {
         val r = rowBase()
         r.addView(titleView(title), LinearLayout.LayoutParams(0, -2, 1f))
         r.addView(TextView(this).apply { text = "›"; textSize = 20f; setTextColor(sub) })
+        r.tooltipText = tips[title]
         tappable(r, onClick)
         parent.addView(r)
     }
@@ -590,6 +630,16 @@ class MainActivity : Activity() {
                         Store.setLockRules(this, prefixes, groups); Store.save(this); refresh()
                     }.setNegativeButton("Cancel", null).show()
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun helpDialog(topic: Int = 0) {
+        val (title, text) = when (topic) {
+            1 -> "Typing a trigger" to "Type a snippet's trigger in any app and a bar appears with matches. Tap one to insert it.\n\nIf several snippets share a trigger, they show as numbered choices. Type the digit straight after the trigger, or tap a row.\n\nSnippets set to auto-expand replace the trigger as soon as you type it.\n\nTurn suggestions, auto-expand and word suggestions on or off under Typing."
+            2 -> "Locked snippets and the PIN" to "Set a 4-digit PIN, then choose what is locked: trigger prefixes, whole groups, or single snippets.\n\nLocked snippets are hidden from search and suggestions until you enter the PIN. One entry unlocks them for 15 minutes. Lock now locks them again straight away.\n\nThe PIN keeps casual eyes off. It is not encryption."
+            3 -> "Placeholders" to "Use these in a snippet's text:\n\n{date} today's date (UK style); {date+7} or {date-1} for other days\n{time} the time now\n{day} the day of the week\n{datetime} date and time\n{clipboard} whatever you last copied\n{cursor} where the cursor ends up\n\nThey are filled in when the snippet is inserted."
+            else -> "How to use the app" to "1. Turn the app on in Accessibility settings (the button at the top, if it shows).\n\n2. Choose your FastKeys file under Your snippets file. Your snippets appear straight away. You can also import a CSV or add snippets on this phone.\n\n3. In any app, swipe in from the edge tab or the corner square to open the picker, or just type a trigger.\n\n4. Under Apps to skip, choose apps where it should stay silent, such as banking apps.\n\nPress and hold any setting for a hint."
+        }
+        AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("Close", null).show()
     }
 
     private fun phoneSnippets() {
