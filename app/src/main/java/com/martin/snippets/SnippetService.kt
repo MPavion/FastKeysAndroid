@@ -48,6 +48,7 @@ class SnippetService : AccessibilityService() {
     private var fullPanel: View? = null
     private var fullPkg = ""
     private var panel: View? = null
+    private var fillPanel: View? = null
 
     // typed-trigger suggestion bar
     private var bar: View? = null
@@ -66,16 +67,16 @@ class SnippetService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        hidePanel(); hideFull(); hideTrigger(); hideBar()
+        hidePanel(); hideFull(); hideFill(); hideTrigger(); hideBar()
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (fullPanel != null) {
-            // close the full-screen search if the user leaves for another app (Home, app switch)
+        if (fullPanel != null || fillPanel != null) {
+            // close our full-screen overlays if the user leaves for another app (Home, app switch)
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val p = event.packageName?.toString()
-                if (p != null && p != packageName && p != fullPkg && p != imePkg()) hideFull()
+                if (p != null && p != packageName && p != fullPkg && p != imePkg()) { hideFull(); hideFill() }
             }
             return
         }
@@ -124,7 +125,7 @@ class SnippetService : AccessibilityService() {
             if (m != null && m.second.size >= 2) {
                 val i = last - '1'
                 if (i < m.second.size) {
-                    replace(node, text, m.first, cur, m.second[i].text, "")
+                    expandTyped(node, text, m.first, cur, m.second[i].text, "")
                     hideBar()
                     return
                 }
@@ -135,7 +136,7 @@ class SnippetService : AccessibilityService() {
         if (Store.autoExpand(this) && (last.isWhitespace() || last in ".,;:!?")) {
             val m = Store.matchAtEnd(this, before.dropLast(1))
             if (m != null && m.second.size == 1) {
-                replace(node, text, m.first, cur, m.second[0].text, last.toString())
+                expandTyped(node, text, m.first, cur, m.second[0].text, last.toString())
                 hideBar()
                 return
             }
@@ -268,7 +269,7 @@ class SnippetService : AccessibilityService() {
         if (cur < 0 || cur > text.length) cur = text.length
         val ok = barStart >= 0 && cur - barStart == barTrig.length &&
             text.regionMatches(barStart, barTrig, 0, barTrig.length, ignoreCase = true)
-        if (ok) replace(node, text, barStart, cur, s.text, "")
+        if (ok) expandTyped(node, text, barStart, cur, s.text, "")
         hideBar()
     }
 
@@ -654,11 +655,182 @@ class SnippetService : AccessibilityService() {
     /** Close the search, hand focus back to the original field, then insert at the old cursor. */
     private fun pickFull(node: AccessibilityNodeInfo, s: Snippet, selStart: Int, selEnd: Int) {
         hideFull()
-        Handler(mainLooper).postDelayed({
+        fullPkg = node.packageName?.toString() ?: fullPkg
+        if (placeholders(s.text).isEmpty()) restoreAndInsert(node, s.text, selStart, selEnd)
+        else askFields(s.text) { restoreAndInsert(node, it, selStart, selEnd) }
+    }
+
+    // ===== fill-in fields: [NAME] style placeholders =========================================
+
+    private val ph = Regex("\\[([A-Za-z][^\\[\\]\\n]{0,59})\\](?!\\()")
+
+    private fun placeholders(t: String): List<String> =
+        ph.findAll(t).map { it.groupValues[1] }.distinctBy { it.lowercase() }.toList()
+
+    private fun merge(t: String, vals: Map<String, String>): String =
+        ph.replace(t) { m ->
+            vals[m.groupValues[1].lowercase()]?.takeIf { it.isNotEmpty() } ?: m.value
+        }
+
+    /** Hand focus back to the original field, then insert at the saved cursor. */
+    private fun restoreAndInsert(node: AccessibilityNodeInfo, text: String, ss: Int, se: Int) {
+        ui.postDelayed({
             node.refresh()
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            insert(node, s.text, selStart, selEnd)
+            insert(node, text, ss, se)
         }, 300)
+    }
+
+    private fun insertWithFields(node: AccessibilityNodeInfo, text: String) {
+        if (placeholders(text).isEmpty()) { insert(node, text); return }
+        val ss = node.textSelectionStart
+        val se = node.textSelectionEnd
+        fullPkg = node.packageName?.toString() ?: ""
+        askFields(text) { restoreAndInsert(node, it, ss, se) }
+    }
+
+    /** Typed trigger: ask for the fields first, then swap the trigger text for the merged snippet. */
+    private fun expandTyped(
+        node: AccessibilityNodeInfo, text: String, start: Int, end: Int, repl: String, suffix: String
+    ) {
+        if (placeholders(repl).isEmpty()) { replace(node, text, start, end, repl, suffix); return }
+        val orig = text.substring(start, end)
+        fullPkg = node.packageName?.toString() ?: ""
+        askFields(repl) { merged ->
+            ui.postDelayed({
+                node.refresh()
+                node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                val cur = node.text?.toString() ?: ""
+                if (start + orig.length <= cur.length && cur.regionMatches(start, orig, 0, orig.length)) {
+                    replace(node, cur, start, start + orig.length, merged, suffix)
+                } else insert(node, merged)
+            }, 300)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun askFields(snippet: String, onReady: (String) -> Unit) {
+        val names = placeholders(snippet)
+        if (names.isEmpty()) { onReady(snippet); return }
+        hideFill(); hideBar(); hidePanel()
+
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (e.action == KeyEvent.ACTION_UP) hideFill()
+                    return true
+                }
+                return super.dispatchKeyEvent(e)
+            }
+        }
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.WHITE)
+        root.setPadding(px(16), px(40), px(16), px(8))
+
+        root.addView(TextView(this).apply {
+            text = "Fill in"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+        })
+        root.addView(TextView(this).apply {
+            text = snippet.replace("\n", " ").take(90)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.GRAY)
+            setPadding(0, 0, 0, px(8))
+        })
+
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val inputs = LinkedHashMap<String, EditText>()
+        lateinit var done: () -> Unit
+        names.forEachIndexed { i, n ->
+            fields.addView(TextView(this).apply {
+                text = n
+                textSize = 13f
+                setTextColor(Color.GRAY)
+                setPadding(px(4), px(12), 0, 0)
+            })
+            val last = i == names.size - 1
+            val et = EditText(this).apply {
+                textSize = 17f
+                setTextColor(Color.BLACK)
+                if (n.length > 20) {
+                    minLines = 3
+                    gravity = Gravity.TOP
+                } else {
+                    setSingleLine()
+                    imeOptions = if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+                    setOnEditorActionListener { _, a, _ ->
+                        if (a == EditorInfo.IME_ACTION_DONE) { done(); true } else false
+                    }
+                }
+            }
+            inputs[n.lowercase()] = et
+            fields.addView(et)
+        }
+        root.addView(ScrollView(this).apply { addView(fields) }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, px(8), 0, px(8))
+        }
+        buttons.addView(TextView(this).apply {
+            text = "Cancel"
+            textSize = 16f
+            setTextColor(Color.DKGRAY)
+            setPadding(px(20), px(12), px(20), px(12))
+            setOnClickListener { hideFill() }
+        })
+        buttons.addView(TextView(this).apply {
+            text = "Insert"
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(px(28), px(12), px(28), px(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(63, 81, 181))
+                cornerRadius = px(12).toFloat()
+            }
+            setOnClickListener { done() }
+        })
+        root.addView(buttons)
+
+        done = {
+            val vals = inputs.mapValues { it.value.text.toString().trim() }
+            hideFill()
+            onReady(merge(snippet, vals))
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,   // focusable: takes the keyboard
+            PixelFormat.OPAQUE
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        }
+        runCatching { wm.addView(root, lp) }.onSuccess {
+            fillPanel = root
+            val first = inputs.values.first()
+            first.post {
+                first.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(first, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
+    private fun hideFill() {
+        fillPanel?.let {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(it.windowToken, 0)
+            runCatching { wm.removeView(it) }
+        }
+        fillPanel = null
     }
 
     // ===== picker panel =====================================================================
@@ -750,7 +922,7 @@ class SnippetService : AccessibilityService() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(8), px(10), px(8), px(10))
-                    setOnClickListener { insert(node, s.text); hidePanel() }
+                    setOnClickListener { hidePanel(); insertWithFields(node, s.text) }
                 }
                 row.addView(TextView(this).apply {
                     text = s.abbr
@@ -792,7 +964,7 @@ class SnippetService : AccessibilityService() {
     }
 
     private fun openSettings() {
-        hideFull(); hidePanel(); hideBar()
+        hideFull(); hideFill(); hidePanel(); hideBar()
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
