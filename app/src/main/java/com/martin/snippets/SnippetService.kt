@@ -281,14 +281,14 @@ class SnippetService : AccessibilityService() {
         }
     }
 
-    /** Short key letter (e.g. z): while a word starting with it is typed, offer the triggers that match so far. */
+    /** Short key prefix (e.g. zz): while a word starting with it is typed, offer the triggers that match so far. */
     private fun showKeywords(node: AccessibilityNodeInfo, before: String, cur: Int): Boolean {
-        val letters = Store.keyLetters(this)
-        if (letters.isEmpty()) return false
+        val keys = Store.keyPrefixes(this)
+        if (keys.isEmpty()) return false
         var ws = before.length
         while (ws > 0 && (before[ws - 1].isLetterOrDigit() || before[ws - 1] == '-' || before[ws - 1] == '_')) ws--
         val word = before.substring(ws)
-        if (word.length < 2 || word[0].lowercaseChar() !in letters) return false
+        if (word.length < 2 || keys.none { word.lowercase().startsWith(it) }) return false
         val found = Store.prefixMatches(this, word)
         if (found.isEmpty()) return false
         showBar(node, ws, cur, word, found, prefix = true)
