@@ -54,6 +54,9 @@ object Store {
     /** Side of the edge tab: 0 = left, 1 = right. */
     fun edgeSide(c: Context): Int = prefs(c).getInt("edge_side", 1)
     fun setEdgeSide(c: Context, v: Int) = prefs(c).edit().putInt("edge_side", v).apply()
+    /** Size of the edge tab: 0 = small, 1 = medium (the original size), 2 = large. */
+    fun edgeSize(c: Context): Int = prefs(c).getInt("edge_size", 1)
+    fun setEdgeSize(c: Context, v: Int) = prefs(c).edit().putInt("edge_size", v).apply()
     /** Saved vertical position (px from top) of the edge tab; -1 = default. */
     fun edgeY(c: Context): Int = prefs(c).getInt("edge_y", -1)
     fun setEdgeY(c: Context, v: Int) = prefs(c).edit().putInt("edge_y", v).apply()

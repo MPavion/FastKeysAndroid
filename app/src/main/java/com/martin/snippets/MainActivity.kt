@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var enableBtn: Button
     private lateinit var modeVal: TextView
     private lateinit var sideVal: TextView
+    private lateinit var sizeVal: TextView
     private lateinit var cornerVal: TextView
     private lateinit var cornerOpenVal: TextView
     private lateinit var typingSwitch: Switch
@@ -138,6 +139,8 @@ class MainActivity : Activity() {
         modeVal = valueRow(trig, "Swipe trigger") { pickMode() }
         trig.addView(divider())
         sideVal = valueRow(trig, "Edge tab side") { pickSide() }
+        trig.addView(divider())
+        sizeVal = valueRow(trig, "Edge tab size") { pickSize() }
         trig.addView(divider())
         cornerVal = valueRow(trig, "Corner square") { pickCorner() }
         trig.addView(divider())
@@ -437,6 +440,7 @@ class MainActivity : Activity() {
         val modes = arrayOf("Corner square only", "Edge tab only", "Corner + edge tab")
         val corners = arrayOf("Top left", "Top right", "Bottom left", "Bottom right")
         modeVal.text = modes[Store.triggerMode(this)]
+        sizeVal.text = arrayOf("Small", "Medium", "Large")[Store.edgeSize(this)]
         sideVal.text = if (Store.edgeSide(this) == 1) "Right" else "Left"
         cornerVal.text = corners[Store.corner(this)]
         cornerOpenVal.text = if (Store.cornerFull(this)) "Full-screen search" else "Compact list"
@@ -548,6 +552,14 @@ class MainActivity : Activity() {
             .setTitle("Swipe trigger")
             .setItems(arrayOf("Corner square only", "Edge tab only", "Corner + edge tab")) { _, i ->
                 Store.setTriggerMode(this, i); refresh()
+            }.show()
+    }
+
+    private fun pickSize() {
+        AlertDialog.Builder(this)
+            .setTitle("Edge tab size")
+            .setItems(arrayOf("Small", "Medium", "Large")) { _, i ->
+                Store.setEdgeSize(this, i); Store.setEdgeY(this, -1); refresh()
             }.show()
     }
 

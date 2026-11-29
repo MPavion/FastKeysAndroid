@@ -562,17 +562,19 @@ class SnippetService : AccessibilityService() {
     @SuppressLint("ClickableViewAccessibility")
     private fun showEdgeTab() {
         val side = Store.edgeSide(this)
-        if (edgeTab != null && edgeKey == side) return
+        val key = side * 10 + Store.edgeSize(this)
+        if (edgeTab != null && edgeKey == key) return
         hideEdgeTab()
         val right = side == 1
-        val w = px(36)
-        val h = px(110)
+        val scale = when (Store.edgeSize(this)) { 0 -> 0.7f; 2 -> 1.4f; else -> 1f }   // medium = the original size
+        val w = px((36 * scale).toInt())
+        val h = px((110 * scale).toInt())
         val dm = realMetrics()
         val y0 = Store.edgeY(this).let { if (it < 0) (dm.heightPixels * 0.35f).toInt() else it }
             .coerceIn(0, maxOf(0, dm.heightPixels - h))
         val v = TextView(this).apply {
             text = if (right) "\u2039" else "\u203a"   // single angle quote pointing inward
-            textSize = 22f
+            textSize = 22f * scale
             gravity = Gravity.CENTER
             setTextColor(Color.argb(160, 90, 90, 90))
             background = GradientDrawable().apply {
@@ -637,7 +639,7 @@ class SnippetService : AccessibilityService() {
         }
         runCatching { wm.addView(v, lp) }.onSuccess {
             edgeTab = v
-            edgeKey = side
+            edgeKey = key
             // keep Android's back-swipe gesture from stealing touches on the tab (API 29+)
             if (Build.VERSION.SDK_INT >= 29) v.post {
                 runCatching { v.systemGestureExclusionRects = listOf(Rect(0, 0, w, h)) }

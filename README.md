@@ -25,7 +25,7 @@ A small tab sits on the screen edge (right by default) while a text field is foc
 to open a full-screen search with its own keyboard. Type to filter by trigger, name or first sentence;
 tap a result and it is inserted at the cursor where you left off. Back or the cross closes it.
 Touch and hold the tab or the corner square, then drag, to move it. The gear in the popups opens settings.
-In the app you can show the corner square, the edge tab, or both, pick the edge side, and choose
+In the app you can show the corner square, the edge tab, or both, pick the edge side and size (small, medium, large; medium is the original), and choose
 whether the corner swipe opens the compact list or the full-screen search.
 If Android's back gesture grabs the tab, touch it nearer the middle of the strip, or switch the edge
 side; on gesture navigation the tab asks Android to leave its area alone.
