@@ -715,37 +715,43 @@ class SnippetService : AccessibilityService() {
             }
         }
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Color.WHITE)
-        root.setPadding(px(12), px(40), px(12), px(8))
+        root.setBackgroundColor(uiBg)
 
         val et = EditText(this).apply {
             hint = "Type to search snippets"
             setSingleLine()
-            textSize = 18f
+            textSize = 17f
             imeOptions = EditorInfo.IME_ACTION_DONE
-            setTextColor(Color.BLACK)
+            setTextColor(uiInk)
+            setHintTextColor(uiSub)
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(12).toFloat() }
+            setPadding(px(14), px(12), px(14), px(12))
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(uiPrimary)
+            setPadding(px(12), px(40), px(8), px(14))
+        }
         header.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val selTxtFull = selectionOf(node, selStart, selEnd)
         header.addView(TextView(this).apply {
             text = "\uFF0B"   // save the selected text as a new snippet
             textSize = 24f
-            setTextColor(Color.DKGRAY)
+            setTextColor(Color.WHITE)
             setPadding(px(16), px(8), px(8), px(8))
             setOnClickListener { saveSelection(selTxtFull) }
         })
         header.addView(TextView(this).apply {
             text = "\u2699"   // gear: open the app's settings
             textSize = 24f
-            setTextColor(Color.DKGRAY)
+            setTextColor(Color.WHITE)
             setPadding(px(16), px(8), px(8), px(8))
             setOnClickListener { openSettings() }
         })
         header.addView(TextView(this).apply {
             text = "\u2715"
             textSize = 22f
-            setTextColor(Color.DKGRAY)
+            setTextColor(Color.WHITE)
             setPadding(px(16), px(8), px(8), px(8))
             setOnClickListener { hideFull() }
         })
@@ -755,10 +761,15 @@ class SnippetService : AccessibilityService() {
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            setPadding(px(12), px(4), px(12), px(0))
+            clipToPadding = false
             addView(chips)
         })
 
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(12), px(6), px(12), px(12))
+        }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         lateinit var fill: () -> Unit
@@ -774,36 +785,19 @@ class SnippetService : AccessibilityService() {
             if (shown.isEmpty()) {
                 list.addView(TextView(this).apply {
                     text = "No matching snippets."
+                    setTextColor(uiSub)
                     setPadding(px(4), px(16), px(4), px(16))
                 })
             }
             shown.forEach { s ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(px(8), px(12), px(8), px(12))
-                    setOnLongClickListener { Store.togglePin(this@SnippetService, s); fill(); true }
-                    setOnClickListener {
+                list.addView(
+                    snippetCard(s, 2, true,
+                        onLong = { Store.togglePin(this@SnippetService, s); fill() }) {
                         if (needsPin(s)) askPin { pickFull(node, s, selStart, selEnd) }
                         else pickFull(node, s, selStart, selEnd)
-                    }
-                }
-                row.addView(TextView(this).apply {
-                    text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr +
-                        (if (s.trigger.isBlank()) "" else "   [${Store.shortTrigger(this@SnippetService, s)}]") +
-                        (if (s.group.isBlank()) "" else "   \u00b7  ${s.group}")
-                    textSize = 16f
-                    setTextColor(Color.BLACK)
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-                row.addView(TextView(this).apply {
-                    text = shownText(s)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.GRAY)
-                })
-                list.addView(row)
-                list.addView(View(this).apply { setBackgroundColor(Color.rgb(235, 235, 235)) },
-                    LinearLayout.LayoutParams(-1, px(1)))
+                    },
+                    LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
+                )
             }
         }
         et.addTextChangedListener(object : TextWatcher {
@@ -1115,9 +1109,9 @@ class SnippetService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             setPadding(px(10), px(10), px(10), px(10))
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(uiBg)
                 cornerRadius = px(16).toFloat()
-                setStroke(px(1), Color.LTGRAY)
+                setStroke(px(1), Color.rgb(210, 213, 224))
             }
             elevation = px(8).toFloat()
         }
@@ -1127,7 +1121,8 @@ class SnippetService : AccessibilityService() {
             TextView(this).apply {
                 text = "Snippets"
                 textSize = 16f
-                setTextColor(Color.BLACK)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(uiPrimary)
             },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -1135,21 +1130,21 @@ class SnippetService : AccessibilityService() {
         header.addView(TextView(this).apply {
             text = "\uFF0B"   // save the selected text as a new snippet
             textSize = 20f
-            setTextColor(Color.DKGRAY)
+            setTextColor(uiPrimary)
             setPadding(px(12), 0, px(4), 0)
             setOnClickListener { saveSelection(selTxtPanel) }
         })
         header.addView(TextView(this).apply {
             text = "\u2699"
             textSize = 20f
-            setTextColor(Color.DKGRAY)
+            setTextColor(uiPrimary)
             setPadding(px(12), 0, px(4), 0)
             setOnClickListener { openSettings() }
         })
         header.addView(TextView(this).apply {
             text = "✕"
             textSize = 18f
-            setTextColor(Color.DKGRAY)
+            setTextColor(uiPrimary)
             setPadding(px(12), 0, px(4), 0)
             setOnClickListener { hidePanel() }
         })
@@ -1179,35 +1174,20 @@ class SnippetService : AccessibilityService() {
             if (shown.isEmpty()) {
                 list.addView(TextView(this).apply {
                     text = "No snippets yet. Add some in the app."
+                    setTextColor(uiSub)
                     setPadding(px(4), px(16), px(4), px(16))
                 })
             }
             shown.forEach { s ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(px(8), px(10), px(8), px(10))
-                    setOnLongClickListener { Store.togglePin(this@SnippetService, s); fill(); true }
-                    setOnClickListener {
+                list.addView(
+                    snippetCard(s, 1, false,
+                        onLong = { Store.togglePin(this@SnippetService, s); fill() }) {
                         hidePanel()
                         Store.bump(this@SnippetService, s)
                         if (needsPin(s)) insertAfterPin(node, s) else insertWithFields(node, s.text)
-                    }
-                }
-                row.addView(TextView(this).apply {
-                    text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr
-                    textSize = 15f
-                    setTextColor(Color.BLACK)
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-                row.addView(TextView(this).apply {
-                    text = shownText(s)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.GRAY)
-                })
-                list.addView(row)
-                list.addView(View(this).apply { setBackgroundColor(Color.rgb(235, 235, 235)) },
-                    LinearLayout.LayoutParams(-1, px(1)))
+                    },
+                    LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) }
+                )
             }
         }
         fill()
@@ -1232,6 +1212,60 @@ class SnippetService : AccessibilityService() {
         runCatching { wm.addView(root, lp) }.onSuccess { panel = root; Haptics.tick(this) }
     }
 
+    // Same look as the settings screen: indigo, soft grey page, white rounded cards.
+    private val uiPrimary = Color.rgb(63, 81, 181)
+    private val uiBg = Color.rgb(243, 244, 248)
+    private val uiInk = Color.rgb(27, 31, 42)
+    private val uiSub = Color.rgb(107, 114, 128)
+
+    private fun pill(t: String, fg: Int, bgc: Int) = TextView(this).apply {
+        text = t
+        textSize = 12f
+        setTextColor(fg)
+        setPadding(px(8), px(2), px(8), px(2))
+        background = GradientDrawable().apply { setColor(bgc); cornerRadius = px(8).toFloat() }
+    }
+
+    /** One snippet as a white rounded card: name, trigger and group pills, then a preview. */
+    private fun snippetCard(s: Snippet, previewLines: Int, showGroup: Boolean, onLong: () -> Unit, onClick: () -> Unit): View {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(14).toFloat() }
+            setPadding(px(14), px(11), px(14), px(11))
+            setOnClickListener { onClick() }
+            setOnLongClickListener { onLong(); true }
+        }
+        c.addView(TextView(this).apply {
+            text = (if (Store.isPinned(this@SnippetService, s)) "\u2605 " else "") + s.abbr.ifBlank { "(no name)" }
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(uiInk)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val hasGroup = showGroup && s.group.isNotBlank()
+        if (s.trigger.isNotBlank() || hasGroup) {
+            val pills = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, px(4), 0, px(2))
+            }
+            if (s.trigger.isNotBlank()) pills.addView(
+                pill(Store.shortTrigger(this, s), uiPrimary, Color.rgb(232, 235, 250)),
+                LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
+            )
+            if (hasGroup) pills.addView(pill(s.group, uiSub, Color.rgb(238, 239, 243)))
+            c.addView(pills)
+        }
+        c.addView(TextView(this).apply {
+            text = shownText(s).replace("\n", " ")
+            textSize = 13f
+            setTextColor(uiSub)
+            maxLines = previewLines
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        return c
+    }
+
     private fun inGroup(g: String, sel: String?) =
         sel == null || g.trim() == sel || g.trim().startsWith("$sel/")
 
@@ -1242,13 +1276,13 @@ class SnippetService : AccessibilityService() {
         fun add(label: String, g: String?) {
             val on = g == selected
             chips.addView(TextView(this).apply {
-                text = if (on) "\u25CF $label" else label   // dot as well as style, not colour alone
-                setTextColor(Color.BLACK)
+                text = if (on) "\u25CF $label" else label   // dot as well as fill, not colour alone
+                setTextColor(if (on) Color.WHITE else uiInk)
                 if (on) setTypeface(typeface, Typeface.BOLD)
-                setPadding(px(12), px(6), px(12), px(6))
+                setPadding(px(14), px(7), px(14), px(7))
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(230, 230, 235)); cornerRadius = px(14).toFloat()
-                    if (on) setStroke(px(2), Color.DKGRAY)
+                    setColor(if (on) uiPrimary else Color.WHITE); cornerRadius = px(16).toFloat()
+                    if (!on) setStroke(px(1), Color.rgb(210, 213, 224))
                 }
                 setOnClickListener { onPick(g) }
             }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, px(6), px(6), px(6)) })
