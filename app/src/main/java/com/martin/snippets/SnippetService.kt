@@ -902,6 +902,8 @@ class SnippetService : AccessibilityService() {
             }
             inputs[n.lowercase()] = et
             fields.addView(et)
+            val kind = pickerKind(n)
+            if (kind != 0) fields.addView(pickerRow(et, kind))
         }
         root.addView(ScrollView(this).apply { addView(fields) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -956,6 +958,64 @@ class SnippetService : AccessibilityService() {
                     .showSoftInput(first, InputMethodManager.SHOW_IMPLICIT)
             }
         }
+    }
+
+    /** Fields labelled "Date" / "Time" (or "... Date", "Start Time") get a calendar or clock picker. */
+    private fun pickerKind(label: String): Int {
+        val w = label.lowercase().split(' ', '-', '_')
+        return when {
+            "date" in w -> 1
+            "time" in w -> 2
+            else -> 0
+        }
+    }
+
+    private fun pickerRow(et: EditText, kind: Int): View {
+        val themed = android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Light)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val toggle = TextView(this).apply {
+            text = if (kind == 1) "\uD83D\uDCC5  Pick a date" else "\uD83D\uDD52  Pick a time"
+            textSize = 15f
+            setTextColor(Color.rgb(63, 81, 181))
+            setPadding(px(4), px(10), px(4), px(10))
+        }
+        box.addView(toggle)
+        val cal = java.util.Calendar.getInstance()
+        fun fmtDate(): String {
+            val sameYear = cal.get(java.util.Calendar.YEAR) == java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            return java.text.SimpleDateFormat(if (sameYear) "EEEE d MMMM" else "EEEE d MMMM yyyy", java.util.Locale.UK)
+                .format(cal.time)
+        }
+        fun fmtTime(): String =
+            java.text.SimpleDateFormat("h:mma", java.util.Locale.UK).format(cal.time).lowercase()
+        var picker: View? = null
+        toggle.setOnClickListener {
+            picker?.let { box.removeView(it); picker = null; return@setOnClickListener }
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(et.windowToken, 0)
+            val v: View = if (kind == 1) {
+                android.widget.DatePicker(themed).also { dp ->
+                    dp.init(
+                        cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH),
+                        cal.get(java.util.Calendar.DAY_OF_MONTH)
+                    ) { _, y, m, d -> cal.set(y, m, d); et.setText(fmtDate()) }
+                }
+            } else {
+                android.widget.TimePicker(themed).also { tp ->
+                    tp.setIs24HourView(false)
+                    tp.hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                    tp.minute = cal.get(java.util.Calendar.MINUTE)
+                    tp.setOnTimeChangedListener { _, h, m ->
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, h); cal.set(java.util.Calendar.MINUTE, m)
+                        et.setText(fmtTime())
+                    }
+                }
+            }
+            picker = v
+            box.addView(v)
+            if (et.text.isNullOrBlank()) et.setText(if (kind == 1) fmtDate() else fmtTime())
+        }
+        return box
     }
 
     private fun hideFill() {
