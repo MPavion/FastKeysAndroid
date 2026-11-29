@@ -60,7 +60,15 @@ class SnippetService : AccessibilityService() {
 
     private fun px(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    companion object {
+        /** Set while the service is running, so the text-selection menu entry can open the picker. */
+        @Volatile var instance: SnippetService? = null
+    }
+
+    fun showPicker() = openFull()
+
     override fun onServiceConnected() {
+        instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         Store.load(this)
     }
@@ -68,6 +76,7 @@ class SnippetService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
         hidePanel(); hideFull(); hideFill(); hideTrigger(); hideBar()
         return super.onUnbind(intent)
     }

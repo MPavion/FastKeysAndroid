@@ -15,6 +15,7 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
 - `SnippetService.kt`: the accessibility service and every overlay (suggestion bar, full-screen search,
   compact panel, fill-in form, PIN dialog).
 - `MainActivity.kt`: settings screen and snippet editor, built in code (no XML layouts).
+- `ProcessTextActivity.kt`: text-selection menu entries (manifest aliases CreateSnippetAlias and InsertSnippetAlias, toggled in settings via component enabled state).
 - `Csv.kt`: CSV reader/writer.
 - `Export.kt`: zip of one hand-built .xlsx per group (inline strings, no library) for FastKeys's Excel import.
 - `Tokens.kt`: `{date}`, `{time}`, `{clipboard}`, `{cursor}` etc., resolved in `SnippetService.insert()` and `replace()` only.

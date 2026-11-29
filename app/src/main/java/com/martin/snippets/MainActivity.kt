@@ -58,6 +58,8 @@ class MainActivity : Activity() {
     private lateinit var prefixSwitch: Switch
     private lateinit var wordsSwitch: Switch
     private lateinit var hapticSwitch: Switch
+    private lateinit var menuCreateSwitch: Switch
+    private lateinit var menuInsertSwitch: Switch
     private lateinit var skipVal: TextView
     private lateinit var gamesSwitch: Switch
     private lateinit var wordsVal: TextView
@@ -203,6 +205,20 @@ class MainActivity : Activity() {
         body.addView(note("Word suggestions use your list (one word per line, e.g. FastKeys's English Common Words.txt) plus words from your unlocked snippets. Locked snippets are never used."))
 
         // ---- apps to skip
+        // ---- text selection menu entries
+        body.addView(sectionLabel("TEXT SELECTION MENU"))
+        val menuCard = card()
+        menuCreateSwitch = switchRow(
+            menuCard, "Create snippet",
+            "Adds \"Create snippet\" when you select text in any app (look under the ⋮ or More menu)"
+        ) { setMenuEntry("com.martin.snippets.CreateSnippetAlias", it) }
+        menuCard.addView(divider())
+        menuInsertSwitch = switchRow(
+            menuCard, "Insert snippet",
+            "Adds \"Insert snippet\" to the same menu. It opens the picker and replaces the selected text"
+        ) { setMenuEntry("com.martin.snippets.InsertSnippetAlias", it) }
+        body.addView(menuCard)
+
         body.addView(sectionLabel("APPS TO SKIP"))
         val skip = card()
         skipVal = valueRow(skip, "Don't run in these apps") { pickSkipApps() }
@@ -551,6 +567,8 @@ class MainActivity : Activity() {
         autoSwitch.isChecked = Store.autoExpand(this)
         wordsSwitch.isChecked = Store.wordsOn(this)
         hapticSwitch.isChecked = Store.haptics(this)
+        menuCreateSwitch.isChecked = menuEntryOn("com.martin.snippets.CreateSnippetAlias")
+        menuInsertSwitch.isChecked = menuEntryOn("com.martin.snippets.InsertSnippetAlias")
         prefixSwitch.isChecked = Store.hidePrefix(this)
         gamesSwitch.isChecked = Store.skipGames(this)
         skipVal.text = Store.skipped(this).size.let { if (it == 0) "None" else "$it apps" }
@@ -632,9 +650,23 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
+    private fun menuEntryOn(cls: String) = when (packageManager.getComponentEnabledSetting(android.content.ComponentName(this, cls))) {
+        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
+        else -> true   // default = on, as set in the manifest
+    }
+
+    private fun setMenuEntry(cls: String, on: Boolean) {
+        packageManager.setComponentEnabledSetting(
+            android.content.ComponentName(this, cls),
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP
+        )
+    }
+
     private fun helpDialog(topic: Int = 0) {
         val (title, text) = when (topic) {
-            1 -> "Typing a trigger" to "Type a snippet's trigger in any app and a bar appears with matches. Tap one to insert it.\n\nIf several snippets share a trigger, they show as numbered choices. Type the digit straight after the trigger, or tap a row.\n\nSnippets set to auto-expand replace the trigger as soon as you type it.\n\nTurn suggestions, auto-expand and word suggestions on or off under Typing."
+            1 -> "Typing a trigger" to "Type a snippet's trigger in any app and a bar appears with matches. Tap one to insert it.\n\nIf several snippets share a trigger, they show as numbered choices. Type the digit straight after the trigger, or tap a row.\n\nSnippets set to auto-expand replace the trigger as soon as you type it.\n\nTurn suggestions, auto-expand and word suggestions on or off under Typing.\n\nYou can also select text in any app and use Create snippet (saves it) or Insert snippet (opens the picker) from the text menu. Look under the ⋮ or More button. Both can be turned off under Text selection menu."
             2 -> "Locked snippets and the PIN" to "Set a 4-digit PIN, then choose what is locked: trigger prefixes, whole groups, or single snippets.\n\nLocked snippets are hidden from search and suggestions until you enter the PIN. One entry unlocks them for 15 minutes. Lock now locks them again straight away.\n\nThe PIN keeps casual eyes off. It is not encryption."
             3 -> "Placeholders" to "Use these in a snippet's text:\n\n{date} today's date (UK style); {date+7} or {date-1} for other days\n{time} the time now\n{day} the day of the week\n{datetime} date and time\n{clipboard} whatever you last copied\n{cursor} where the cursor ends up\n\nThey are filled in when the snippet is inserted."
             else -> "How to use the app" to "1. Turn the app on in Accessibility settings (the button at the top, if it shows).\n\n2. Choose your FastKeys file under Your snippets file. Your snippets appear straight away. You can also import a CSV or add snippets on this phone.\n\n3. In any app, swipe in from the edge tab or the corner square to open the picker, or just type a trigger.\n\n4. Under Apps to skip, choose apps where it should stay silent, such as banking apps.\n\nPress and hold any setting for a hint."
