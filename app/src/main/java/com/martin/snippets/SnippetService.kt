@@ -49,6 +49,7 @@ class SnippetService : AccessibilityService() {
     private var fullPkg = ""
     private var panel: View? = null
     private var fillPanel: View? = null
+    private var pinView: View? = null
 
     // typed-trigger suggestion bar
     private var bar: View? = null
@@ -105,6 +106,119 @@ class SnippetService : AccessibilityService() {
         else -> Gravity.BOTTOM or Gravity.RIGHT
     }
 
+    // ===== PIN lock for sensitive snippets ===================================================
+
+    private fun needsPin(s: Snippet) = s.sensitive && !Store.isUnlocked()
+
+    private fun shownText(s: Snippet) =
+        if (needsPin(s)) "\uD83D\uDD12 Locked \u2013 PIN needed" else s.text.replace("\n", " ")
+
+    private fun hidePin() {
+        pinView?.let {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(it.windowToken, 0)
+            runCatching { wm.removeView(it) }
+        }
+        pinView = null
+    }
+
+    private fun insertAfterPin(node: AccessibilityNodeInfo, s: Snippet) {
+        val ss = node.textSelectionStart
+        val se = node.textSelectionEnd
+        fullPkg = node.packageName?.toString() ?: ""
+        askPin {
+            if (placeholders(s.text).isEmpty()) restoreAndInsert(node, s.text, ss, se)
+            else askFields(s.text) { restoreAndInsert(node, it, ss, se) }
+        }
+    }
+
+    /** One PIN entry unlocks every locked snippet for 15 minutes; then [onOk] runs. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun askPin(onOk: () -> Unit) {
+        if (Store.isUnlocked()) { onOk(); return }
+        hidePin()
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (e.action == KeyEvent.ACTION_UP) hidePin()
+                    return true
+                }
+                return super.dispatchKeyEvent(e)
+            }
+        }
+        root.orientation = LinearLayout.VERTICAL
+        root.background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = px(16).toFloat() }
+        root.setPadding(px(20), px(18), px(20), px(14))
+        root.addView(TextView(this).apply {
+            text = "Enter PIN"
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+        })
+        val msg = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.GRAY)
+            text = if (Store.hasPin(this@SnippetService)) "Unlocks locked snippets for 15 minutes."
+            else "No PIN set yet. Open the app and set one under Locked snippets."
+            setPadding(0, px(4), 0, px(8))
+        }
+        root.addView(msg)
+        val et = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            isEnabled = Store.hasPin(this@SnippetService)
+        }
+        root.addView(et)
+        et.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if ((s?.length ?: 0) < 4) return
+                val wait = Store.lockoutSeconds()
+                if (wait > 0) { msg.text = "Too many tries. Wait $wait s."; et.setText(""); return }
+                if (Store.checkPin(this@SnippetService, s.toString())) {
+                    hidePin()
+                    onOk()
+                } else {
+                    msg.text = if (Store.lockoutSeconds() > 0) "Too many tries. Wait 30 s." else "Wrong PIN."
+                    msg.setTextColor(Color.rgb(180, 0, 0))
+                    et.setText("")
+                }
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Cancel"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.DKGRAY)
+            setPadding(0, px(14), 0, px(4))
+            setOnClickListener { hidePin() }
+        })
+        val dm = resources.displayMetrics
+        val lp = WindowManager.LayoutParams(
+            (dm.widthPixels * 0.82).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.5f
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        }
+        runCatching { wm.addView(root, lp) }.onSuccess {
+            pinView = root
+            et.post {
+                et.requestFocus()
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
     // ===== typed triggers: suggestions, number picks, auto-expand ===========================
 
     private fun onTyped(e: AccessibilityEvent) {
@@ -125,18 +239,18 @@ class SnippetService : AccessibilityService() {
             if (m != null && m.second.size >= 2) {
                 val i = last - '1'
                 if (i < m.second.size) {
-                    expandTyped(node, text, m.first, cur, m.second[i].text, "")
+                    expandTyped(node, text, m.first, cur, m.second[i].text, "", m.second[i])
                     hideBar()
                     return
                 }
             }
         }
 
-        // 2. a space or punctuation after an auto-expand (autocorrect style) trigger expands it
+        // 2. a space or punctuation after a single-variant trigger expands it
         if (Store.autoExpand(this) && (last.isWhitespace() || last in ".,;:!?")) {
             val m = Store.matchAtEnd(this, before.dropLast(1))
             if (m != null && m.second.size == 1 && m.second[0].auto) {
-                expandTyped(node, text, m.first, cur, m.second[0].text, last.toString())
+                expandTyped(node, text, m.first, cur, m.second[0].text, last.toString(), m.second[0])
                 hideBar()
                 return
             }
@@ -223,7 +337,7 @@ class SnippetService : AccessibilityService() {
                 }
             }, LinearLayout.LayoutParams(px(24), px(24)).apply { rightMargin = px(10) })
             row.addView(TextView(this).apply {
-                text = s.text.replace("\n", " ")
+                text = shownText(s)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 textSize = 15f
@@ -269,7 +383,7 @@ class SnippetService : AccessibilityService() {
         if (cur < 0 || cur > text.length) cur = text.length
         val ok = barStart >= 0 && cur - barStart == barTrig.length &&
             text.regionMatches(barStart, barTrig, 0, barTrig.length, ignoreCase = true)
-        if (ok) expandTyped(node, text, barStart, cur, s.text, "")
+        if (ok) expandTyped(node, text, barStart, cur, s.text, "", s)
         hideBar()
     }
 
@@ -392,7 +506,7 @@ class SnippetService : AccessibilityService() {
         val y0 = Store.edgeY(this).let { if (it < 0) (dm.heightPixels * 0.35f).toInt() else it }
             .coerceIn(0, maxOf(0, dm.heightPixels - h))
         val v = TextView(this).apply {
-            text = if (right) "‹" else "›"   // single angle quote pointing inward
+            text = if (right) "\u2039" else "\u203a"   // single angle quote pointing inward
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(Color.argb(160, 90, 90, 90))
@@ -479,6 +593,7 @@ class SnippetService : AccessibilityService() {
 
     /** First sentence of the snippet (first line, up to the first . ! ?), capped; searched instead of the whole body. */
     private fun lead(s: Snippet): String {
+        if (needsPin(s)) return ""   // locked text is not searchable
         val line = s.text.trimStart().lineSequence().firstOrNull() ?: ""
         val end = line.indexOfFirst { it == '.' || it == '!' || it == '?' }
         return (if (end >= 0) line.substring(0, end + 1) else line).take(100)
@@ -540,14 +655,14 @@ class SnippetService : AccessibilityService() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(TextView(this).apply {
-            text = "⚙"   // gear: open the app's settings
+            text = "\u2699"   // gear: open the app's settings
             textSize = 24f
             setTextColor(Color.DKGRAY)
             setPadding(px(16), px(8), px(8), px(8))
             setOnClickListener { openSettings() }
         })
         header.addView(TextView(this).apply {
-            text = "✕"
+            text = "\u2715"
             textSize = 22f
             setTextColor(Color.DKGRAY)
             setPadding(px(16), px(8), px(8), px(8))
@@ -596,18 +711,21 @@ class SnippetService : AccessibilityService() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(8), px(12), px(8), px(12))
-                    setOnClickListener { pickFull(node, s, selStart, selEnd) }
+                    setOnClickListener {
+                        if (needsPin(s)) askPin { pickFull(node, s, selStart, selEnd) }
+                        else pickFull(node, s, selStart, selEnd)
+                    }
                 }
                 row.addView(TextView(this).apply {
                     text = s.abbr +
                         (if (s.trigger.isBlank()) "" else "   [${s.trigger}]") +
-                        (if (s.group.isBlank()) "" else "   ·  ${s.group}")
+                        (if (s.group.isBlank()) "" else "   \u00b7  ${s.group}")
                     textSize = 16f
                     setTextColor(Color.BLACK)
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 row.addView(TextView(this).apply {
-                    text = s.text.replace("\n", " ")
+                    text = shownText(s)
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(Color.GRAY)
@@ -691,8 +809,24 @@ class SnippetService : AccessibilityService() {
 
     /** Typed trigger: ask for the fields first, then swap the trigger text for the merged snippet. */
     private fun expandTyped(
-        node: AccessibilityNodeInfo, text: String, start: Int, end: Int, repl: String, suffix: String
+        node: AccessibilityNodeInfo, text: String, start: Int, end: Int, repl: String, suffix: String,
+        gate: Snippet? = null
     ) {
+        if (gate != null && needsPin(gate)) {
+            val trig = text.substring(start, end)
+            hideBar()
+            askPin {
+                ui.postDelayed({
+                    node.refresh()
+                    node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val cur = node.text?.toString() ?: ""
+                    if (start + trig.length <= cur.length && cur.regionMatches(start, trig, 0, trig.length)) {
+                        expandTyped(node, cur, start, start + trig.length, repl, suffix)
+                    } else insertWithFields(node, repl)
+                }, 300)
+            }
+            return
+        }
         if (placeholders(repl).isEmpty()) { replace(node, text, start, end, repl, suffix); return }
         val orig = text.substring(start, end)
         fullPkg = node.packageName?.toString() ?: ""
@@ -864,7 +998,7 @@ class SnippetService : AccessibilityService() {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
         header.addView(TextView(this).apply {
-            text = "⚙"
+            text = "\u2699"
             textSize = 20f
             setTextColor(Color.DKGRAY)
             setPadding(px(12), 0, px(4), 0)
@@ -922,7 +1056,10 @@ class SnippetService : AccessibilityService() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(px(8), px(10), px(8), px(10))
-                    setOnClickListener { hidePanel(); insertWithFields(node, s.text) }
+                    setOnClickListener {
+                        hidePanel()
+                        if (needsPin(s)) insertAfterPin(node, s) else insertWithFields(node, s.text)
+                    }
                 }
                 row.addView(TextView(this).apply {
                     text = s.abbr
@@ -931,7 +1068,7 @@ class SnippetService : AccessibilityService() {
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 row.addView(TextView(this).apply {
-                    text = s.text.replace("\n", " ")
+                    text = shownText(s)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(Color.GRAY)
@@ -964,7 +1101,7 @@ class SnippetService : AccessibilityService() {
     }
 
     private fun openSettings() {
-        hideFull(); hideFill(); hidePanel(); hideBar()
+        hideFull(); hidePanel(); hideBar()
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

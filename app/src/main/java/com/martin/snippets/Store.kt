@@ -5,10 +5,11 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
-/** [auto]: expand as soon as the trigger is typed and followed by a space or punctuation (autocorrect style). */
+/** [sensitive]: locked behind the PIN (shown as locked until unlocked; unlock lasts 15 minutes).
+ *  [auto]: expand as soon as the trigger is typed and followed by a space or punctuation (autocorrect style). */
 data class Snippet(
     var abbr: String, var text: String, var group: String = "", var trigger: String = "",
-    var auto: Boolean = false
+    var auto: Boolean = false, var sensitive: Boolean = false
 )
 
 /**
@@ -53,9 +54,48 @@ object Store {
     fun autoExpand(c: Context): Boolean = prefs(c).getBoolean("auto_expand", true)
     fun setAutoExpand(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_expand", v).apply()
 
+    // ---- PIN lock for sensitive snippets: enter once, stays open for 15 minutes ----
+    const val UNLOCK_MS = 15 * 60 * 1000L
+    @Volatile private var unlockedUntil = 0L
+    private var fails = 0
+    private var lockoutUntil = 0L
+
+    fun isUnlocked(): Boolean = System.currentTimeMillis() < unlockedUntil
+    fun lock() { unlockedUntil = 0L }
+    fun hasPin(c: Context): Boolean = prefs(c).getString("pin_hash", null) != null
+
+    private fun hashPin(salt: String, pin: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest((salt + pin).toByteArray())
+        return android.util.Base64.encodeToString(d, android.util.Base64.NO_WRAP)
+    }
+
+    fun setPin(c: Context, pin: String) {
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+            .let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+        prefs(c).edit().putString("pin_salt", salt).putString("pin_hash", hashPin(salt, pin)).apply()
+        lock()
+    }
+
+    /** Seconds left of the wrong-PIN lockout, or 0. */
+    fun lockoutSeconds(): Int = ((lockoutUntil - System.currentTimeMillis()) / 1000 + 1).toInt().coerceAtLeast(0)
+        .let { if (System.currentTimeMillis() < lockoutUntil) it else 0 }
+
+    fun checkPin(c: Context, pin: String): Boolean {
+        if (System.currentTimeMillis() < lockoutUntil) return false
+        val salt = prefs(c).getString("pin_salt", null) ?: return false
+        val want = prefs(c).getString("pin_hash", null) ?: return false
+        val ok = java.security.MessageDigest.isEqual(hashPin(salt, pin).toByteArray(), want.toByteArray())
+        if (ok) { fails = 0; unlockedUntil = System.currentTimeMillis() + UNLOCK_MS }
+        else if (++fails >= 5) { fails = 0; lockoutUntil = System.currentTimeMillis() + 30_000 }
+        return ok
+    }
+
     fun toCsv(): String = Csv.write(
-        listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto")) +
-            items.map { listOf(it.abbr, it.text, it.group, it.trigger, if (it.auto) "1" else "") }
+        listOf(listOf("abbreviation", "expansion", "group", "trigger", "auto", "sensitive")) +
+            items.map {
+                listOf(it.abbr, it.text, it.group, it.trigger,
+                    if (it.auto) "1" else "", if (it.sensitive) "1" else "")
+            }
     )
 
     fun parseCsv(text: String): List<Snippet> {
@@ -69,7 +109,8 @@ object Store {
             .map {
                 Snippet(
                     it[0], it[1], it.getOrElse(2) { "" }, it.getOrElse(3) { "" },
-                    it.getOrElse(4) { "" }.trim().lowercase() in setOf("1", "yes", "true", "auto")
+                    it.getOrElse(4) { "" }.trim().lowercase() in setOf("1", "yes", "true", "auto"),
+                    it.getOrElse(5) { "" }.trim().lowercase() in setOf("1", "yes", "true", "locked")
                 )
             }
     }
@@ -134,7 +175,7 @@ object Store {
         for (n in incoming) {
             val ex = items.find { it.abbr == n.abbr }
             if (ex != null) {
-                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto
+                ex.text = n.text; ex.group = n.group; ex.trigger = n.trigger; ex.auto = n.auto; ex.sensitive = n.sensitive
             } else items.add(n)
         }
         save(c)

@@ -16,7 +16,6 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -185,6 +184,16 @@ class MainActivity : Activity() {
         data.addView(divider())
         actionRow(data, "Remove prefix from all triggers…") { stripPrefix() }
         body.addView(data)
+
+        // ---- locked snippets (PIN)
+        body.addView(sectionLabel("LOCKED SNIPPETS"))
+        val lockCard = card()
+        actionRow(lockCard, "Set or change PIN") { pinDialog() }
+        lockCard.addView(divider())
+        actionRow(lockCard, "Lock now") {
+            Store.lock(); Toast.makeText(this, "Locked.", Toast.LENGTH_SHORT).show()
+        }
+        body.addView(lockCard)
 
         // ---- snippets
         countLabel = sectionLabel("SNIPPETS")
@@ -394,7 +403,7 @@ class MainActivity : Activity() {
                     setPadding(0, px(4), 0, px(2))
                 }
                 if (s.trigger.isNotBlank()) pills.addView(
-                    pill(s.trigger + (if (s.auto) "  ⚡" else ""), primary, Color.rgb(232, 235, 250)),
+                    pill(s.trigger, primary, Color.rgb(232, 235, 250)),
                     LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
                 )
                 if (s.group.isNotBlank()) pills.addView(pill(s.group, sub, Color.rgb(238, 239, 243)))
@@ -424,7 +433,8 @@ class MainActivity : Activity() {
             .setTitle("Remove prefix from triggers")
             .setMessage(
                 "Removes this prefix from the start of every trigger, so zmob becomes mob. " +
-                    "Only snippets marked auto-expand react while you type."
+                    "Short results such as \"car\" or \"pin\" will then react whenever you type them. " +
+                    "Turn off auto-expand if that gets in the way."
             )
             .setView(box)
             .setPositiveButton("Remove") { _, _ ->
@@ -477,6 +487,36 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun pinDialog() {
+        fun box(h: String) = EditText(this).apply {
+            hint = h
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+        }
+        val cur = box("Current PIN"); val n1 = box("New 4-digit PIN"); val n2 = box("Repeat new PIN")
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), 0)
+            if (Store.hasPin(this@MainActivity)) addView(cur)
+            addView(n1); addView(n2)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("PIN for locked snippets")
+            .setView(form)
+            .setPositiveButton("Save") { _, _ ->
+                val p = n1.text.toString()
+                val msg = when {
+                    Store.hasPin(this) && !Store.checkPin(this, cur.text.toString()) -> "Current PIN is wrong."
+                    p.length != 4 || !p.all { it.isDigit() } -> "The PIN must be 4 digits."
+                    p != n2.text.toString() -> "The two PINs differ."
+                    else -> { Store.setPin(this, p); "PIN saved." }
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun edit(s: Snippet?) {
         val ab = EditText(this).apply { hint = "Name"; setText(s?.abbr ?: "") }
         val gr = EditText(this).apply { hint = "Group (optional)"; setText(s?.group ?: "") }
@@ -484,9 +524,13 @@ class MainActivity : Activity() {
             hint = "Trigger to type (optional; same trigger on several snippets = numbered choices)"
             setText(s?.trigger ?: "")
         }
-        val au = CheckBox(this).apply {
+        val au = android.widget.CheckBox(this).apply {
             text = "Auto-expand when typed (autocorrect style)"
             isChecked = s?.auto ?: false
+        }
+        val lk = android.widget.CheckBox(this).apply {
+            text = "Locked: needs PIN (once per 15 minutes)"
+            isChecked = s?.sensitive ?: false
         }
         val tx = EditText(this).apply {
             hint = "Text to insert"
@@ -498,7 +542,7 @@ class MainActivity : Activity() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
-            addView(ab); addView(gr); addView(tr); addView(au); addView(tx)
+            addView(ab); addView(gr); addView(tr); addView(au); addView(lk); addView(tx)
         }
         AlertDialog.Builder(this)
             .setTitle(if (s == null) "New snippet" else "Edit snippet")
@@ -507,8 +551,8 @@ class MainActivity : Activity() {
                 val a = ab.text.toString().trim()
                 val t = tx.text.toString()
                 if (a.isEmpty() && t.isEmpty()) return@setPositiveButton
-                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim(), au.isChecked))
-                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim(); s.auto = au.isChecked }
+                if (s == null) Store.items.add(Snippet(a, t, gr.text.toString().trim(), tr.text.toString().trim(), au.isChecked, lk.isChecked))
+                else { s.abbr = a; s.text = t; s.group = gr.text.toString().trim(); s.trigger = tr.text.toString().trim(); s.auto = au.isChecked; s.sensitive = lk.isChecked }
                 Store.save(this); refresh()
             }
             .setNegativeButton("Cancel", null)
