@@ -6,7 +6,7 @@ Guidance for Claude (or any coding agent) working in this repo.
 FastKeys Android: an AccessibilityService overlay text expander. No keyboard replacement. It can read a
 FastKeys (Windows) `.fdb` settings file directly, plus a local `snippets.csv`. Kotlin, AGP 8.5.2, Kotlin 1.9.24,
 minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the APK on every push
-(artifact `FastKeysAndroid`, file `FastKeysAndroid.apk`). Check the build with
+(artifact `FastKeysAndroid`, file `FastKeysAndroid.apk`). Pushes to the main branch also publish a GitHub release `v<versionName>` with the APK attached. Check the build with
 `gh api 'repos/<owner>/FastKeysAndroid/actions/runs?per_page=1'`.
 
 ## Layout (app/src/main/java/com/martin/snippets)

@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,3 +22,17 @@ jobs:
         with:
           name: FastKeysAndroid
           path: FastKeysAndroid.apk
+      # Publish a release named after the app version (versionName in app/build.gradle.kts).
+      # Pushing the same version again replaces the APK on that release.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -m1 versionName app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          TAG="v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" FastKeysAndroid.apk --clobber
+          else
+            gh release create "$TAG" FastKeysAndroid.apk --title "FastKeys Android $V" --generate-notes --target "$GITHUB_SHA"
+          fi

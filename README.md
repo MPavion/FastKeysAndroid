@@ -5,7 +5,7 @@ Works with any keyboard (including patched Gboard). No keyboard replacement.
 
 ## Build
 - Android Studio: open this folder, Run, or Build > Build APK.
-- Or push to GitHub: the included workflow builds `FastKeysAndroid.apk` (Actions > artifact `FastKeysAndroid`).
+- Or push to GitHub: the included workflow builds `FastKeysAndroid.apk` (Actions > artifact `FastKeysAndroid`). Each version is also published under Releases, with the APK attached.
 
 ## First run
 1. Install and open the app.
