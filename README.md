@@ -42,17 +42,48 @@ Typing events are read locally by the accessibility service and never leave the 
 
 ## CSV format
 ```
-abbreviation,expansion,group,trigger,auto,sensitive
+abbreviation,expansion,group,trigger,auto,sensitive,apps
 Sign-off,"Kind regards,
-Martin",Email,zsig,,
-Home address,"1 Example Street, Southport",Personal,zaddr,,1
+Martin",Email,zsig,,,
+Home address,"1 Example Street, Southport",Personal,zaddr,,1,
 ```
 `abbreviation` is the display name. Only the first two columns are required. `auto` (1) expands as you type the
-trigger; `sensitive` (1) locks that snippet behind the PIN. Multi-line text must be in quotes. Import merges by abbreviation.
+trigger; `sensitive` (1) locks that snippet behind the PIN; `apps` limits it to the listed app package names. Multi-line text must be in quotes. Import merges by abbreviation.
 
 ## Fill-in forms and pickers
 `[Label]` placeholders in a snippet open a small form before inserting. A field labelled Date or Time opens
 the Android date or time picker.
+
+## Tokens
+Put these in snippet text; they are filled in when the snippet is inserted:
+`{date}` (dd/MM/yyyy), `{date+7}` / `{date-1}` (days from today), `{day}` (weekday name), `{time}` (HH:mm),
+`{datetime}`, `{clipboard}` (Android may block background clipboard reads, in which case it is empty) and
+`{cursor}` (where the caret lands afterwards). `[Label]` fill-in fields still work alongside them.
+
+## Groups and sub-groups
+Use `/` in a group name for sub-groups, e.g. `Email/Work`. The picker shows top-level groups, and choosing one
+reveals its sub-groups. (FastKeys's own Menus block holds launchers and commands, so it is not imported.)
+
+## App-specific snippets
+In the snippet editor, "Only in these apps" takes package names (comma-separated). The snippet then appears only
+while that app is in front. "Use the app I was just in" fills the box for you. Blank means every app.
+FastKeys snippets come in for every app; limit a snippet to an app by adding a phone-side one instead.
+
+## Favourites and most used
+Touch and hold a snippet in the picker or search to pin it (shown with a star). Pinned snippets come first,
+then the most used.
+
+## Save selected text as a snippet
+Select text in a field, open the picker, and tap the plus. The snippet editor opens with the text filled in.
+
+## Word suggestions
+Off by default. Turn it on under Typing, and optionally choose a word list (a `.txt` file, one word per line, most
+common first). Suggestions also come from words in your unlocked snippets; locked snippets are never used.
+Tap a suggestion to complete the word. Nothing is learned from what you type.
+
+## Backup and restore
+"Back up settings" saves a JSON file with your phone-added snippets, settings, pins and use counts. It leaves out
+the PIN and file locations. "Restore settings" loads one.
 
 ## Locked snippets (PIN)
 Set a 4-digit PIN in the app. Settings > "Choose what is locked" takes:

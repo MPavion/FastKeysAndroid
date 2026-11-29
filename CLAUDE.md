@@ -16,6 +16,7 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
   compact panel, fill-in form, PIN dialog).
 - `MainActivity.kt`: settings screen and snippet editor, built in code (no XML layouts).
 - `Csv.kt`: CSV reader/writer.
+- `Tokens.kt`: `{date}`, `{time}`, `{clipboard}`, `{cursor}` etc., resolved in `SnippetService.insert()` and `replace()` only.
 - `tools/convert_fastkeys.py`: offline `.fdb` to CSV converter.
 
 ## Rules that must hold
@@ -26,7 +27,11 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
 - Never hard-code a person's prefixes or groups. The default is nothing locked; rules are user-editable. The only exception is a one-off migration in `Store.loadRules` for v0.5 installs that already had a PIN.
 - The FastKeys format is undocumented. Never write an `.fdb` back: edited files were rejected by FastKeys
   ("Not a valid FastKeys file") even for deletion-only changes. Phone to FastKeys sync is deliberately one-way.
-- Use `Store.visible()` for anything shown or searched (it hides local items shadowed by FastKeys triggers).
+- Use `Store.visible()` for the settings list and `Store.active()` (visible + current-app filter) in the service.
+  `Store.appPkg` is set by the service from accessibility events.
+- Word suggestions must never use locked snippets (`Store.buildWords` skips `isLocked`) and must not learn from typing.
+- Backup (`Store.backupJson`) must exclude the PIN hash/salt and device-specific URIs (`NO_BACKUP`).
+- Groups are flat strings; `/` makes sub-groups in the picker only.
 
 ## FastKeys .fdb format notes
 UTF-8, CRLF. Five blocks (Menus, Hotkeys and Macros, Snippets, Wordlists, Gestures), each ended by `∟`. The
