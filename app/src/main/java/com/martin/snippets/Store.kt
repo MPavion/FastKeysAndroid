@@ -96,16 +96,19 @@ object Store {
     fun setAutoExpand(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_expand", v).apply()
 
     // ---- what gets locked: per-snippet flag, trigger prefixes, or whole groups (comma-separated lists) ----
-    private var lockPrefixes: List<String> = listOf("coding-api", "personal-")
+    private var lockPrefixes: List<String> = emptyList()
     private var lockGroups: List<String> = emptyList()
     private fun splitList(v: String) = v.split(',', '\n').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-    fun lockPrefixText(c: Context): String = prefs(c).getString("lock_prefixes", "coding-api, personal-")!!
+    fun lockPrefixText(c: Context): String = prefs(c).getString("lock_prefixes", "")!!
     fun lockGroupText(c: Context): String = prefs(c).getString("lock_groups", "")!!
     fun setLockRules(c: Context, prefixes: String, groups: String) {
         prefs(c).edit().putString("lock_prefixes", prefixes).putString("lock_groups", groups).apply()
         loadRules(c)
     }
     private fun loadRules(c: Context) {
+        // v0.5 installs that already had a PIN used built-in prefixes; keep those locked until the user changes the rules.
+        if (!prefs(c).contains("lock_prefixes") && hasPin(c))
+            prefs(c).edit().putString("lock_prefixes", "coding-api, personal-").apply()
         lockPrefixes = splitList(lockPrefixText(c)); lockGroups = splitList(lockGroupText(c))
     }
     fun isLocked(s: Snippet): Boolean =

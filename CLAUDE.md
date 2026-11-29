@@ -23,7 +23,7 @@ minSdk 26, compileSdk 34. No Android Studio needed: GitHub Actions builds the AP
 - The `.fdb` is re-parsed only when its modified time changes. A parse failure must leave the cache untouched.
 - Locking is decided in one place, `Store.isLocked(s)` (per-snippet flag, trigger prefixes, groups).
   Do not check `s.sensitive` directly elsewhere. Locked snippets must not appear in search or show text until unlocked.
-- Never hard-code a person's prefixes or groups. Defaults live in `Store` and are user-editable.
+- Never hard-code a person's prefixes or groups. The default is nothing locked; rules are user-editable. The only exception is a one-off migration in `Store.loadRules` for v0.5 installs that already had a PIN.
 - The FastKeys format is undocumented. Never write an `.fdb` back: edited files were rejected by FastKeys
   ("Not a valid FastKeys file") even for deletion-only changes. Phone to FastKeys sync is deliberately one-way.
 - Use `Store.visible()` for anything shown or searched (it hides local items shadowed by FastKeys triggers).

@@ -56,8 +56,8 @@ the Android date or time picker.
 
 ## Locked snippets (PIN)
 Set a 4-digit PIN in the app. Settings > "Choose what is locked" takes:
-- **Trigger prefixes**, e.g. `coding-api, personal-`: any snippet whose trigger starts with one is locked.
-- **Groups**, e.g. `Banking, Health`: every snippet in those groups is locked.
+- **Trigger prefixes**, e.g. `secret-, bank-` (nothing is locked by default): any snippet whose trigger starts with one is locked.
+- **Groups**, e.g. `Banking, Private`: every snippet in those groups is locked.
 - A **Locked** tick on any single snippet.
 
 Locked snippets show as "Locked, PIN needed" and are not searchable until you enter the PIN. One entry unlocks

@@ -514,8 +514,8 @@ class MainActivity : Activity() {
 
     private fun lockRulesDialog() {
         fun box(h: String, v: String) = EditText(this).apply { hint = h; setText(v) }
-        val pre = box("Trigger prefixes, e.g. coding-api, personal-", Store.lockPrefixText(this))
-        val grp = box("Groups, e.g. Banking, Health", Store.lockGroupText(this))
+        val pre = box("Trigger prefixes, e.g. secret-, bank-", Store.lockPrefixText(this))
+        val grp = box("Groups, e.g. Banking, Private", Store.lockGroupText(this))
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
