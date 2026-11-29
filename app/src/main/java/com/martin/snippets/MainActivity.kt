@@ -179,7 +179,7 @@ class MainActivity : Activity() {
             "Master switch for snippets marked auto-expand (autocorrect style)"
         ) { Store.setAutoExpand(this, it) }
         typing.addView(divider())
-        keyVal = valueRow(typing, "Short keyword letters") { keyLettersDialog() }
+        keyVal = valueRow(typing, "Short keyword prefix") { keyLettersDialog() }
         typing.addView(divider())
         prefixSwitch = switchRow(
             typing, "Hide group prefix on triggers",
@@ -391,7 +391,7 @@ class MainActivity : Activity() {
         "Edge tab size" to "Small, medium or large. Drag the tab up or down to move it.",
         "Corner square" to "Which corner has the swipe square.",
         "Corner swipe opens" to "Compact list for a quick pick, or full-screen search for everything.",
-        "Short keyword letters" to "Letters like z or x. Start a word with one and matching triggers appear as you type, e.g. zba shows every trigger starting zba.",
+        "Short keyword prefix" to "A short prefix such as zz or x. Start a word with it and matching triggers appear as you type, e.g. zz shows every trigger starting zz.",
         "Word list file (.txt)" to "Optional list of words, one per line, used for word suggestions.",
         "Don't run in these apps" to "The app stays silent in the apps you choose, such as banking apps.",
         "Skip the app I was just in" to "Adds the last app you used to the skip list.",
@@ -671,7 +671,7 @@ class MainActivity : Activity() {
 
     private fun keyLettersDialog() {
         val et = EditText(this).apply {
-            hint = "e.g. z, x"
+            hint = "e.g. zz, x"
             setText(Store.keyLettersText(this@MainActivity))
         }
         val form = LinearLayout(this).apply {
@@ -679,18 +679,18 @@ class MainActivity : Activity() {
             setPadding(px(20), px(8), px(20), 0)
             addView(et)
             addView(TextView(this@MainActivity).apply {
-                text = "Start a word with one of these letters and the snippets whose trigger begins with what you have typed pop up, most used first. Give your short triggers that letter, e.g. zadd1, zname. Leave blank to turn this off."
+                text = "Start a word with one of these and the snippets whose trigger begins with what you have typed pop up, most used first. Give your short triggers that prefix, e.g. zzname, zzaddress. Separate several with commas. Leave blank to turn this off."
                 textSize = 12f; setPadding(0, px(10), 0, 0)
             })
         }
-        AlertDialog.Builder(this).setTitle("Short keyword letters").setView(form)
+        AlertDialog.Builder(this).setTitle("Short keyword prefix").setView(form)
             .setPositiveButton("Save") { _, _ -> Store.setKeyLetters(this, et.text.toString().trim()); refresh() }
             .setNegativeButton("Cancel", null).show()
     }
 
     private fun helpDialog(topic: Int = 0) {
         val (title, text) = when (topic) {
-            1 -> "Typing a trigger" to "Type a snippet's trigger in any app and a bar appears with matches. Tap one to insert it.\n\nIf several snippets share a trigger, they show as numbered choices. Type the digit straight after the trigger, or tap a row.\n\nSnippets set to auto-expand replace the trigger as soon as you type it.\n\nTurn suggestions, auto-expand and word suggestions on or off under Typing.\n\nShort keyword letters (such as z): start a word with that letter and the triggers that match so far pop up as you type. Tap one to insert it.\n\nYou can also select text in any app and use Create snippet (saves it) or Insert snippet (opens the picker) from the text menu. Look under the ⋮ or More button. Both can be turned off under Text selection menu."
+            1 -> "Typing a trigger" to "Type a snippet's trigger in any app and a bar appears with matches. Tap one to insert it.\n\nIf several snippets share a trigger, they show as numbered choices. Type the digit straight after the trigger, or tap a row.\n\nSnippets set to auto-expand replace the trigger as soon as you type it.\n\nTurn suggestions, auto-expand and word suggestions on or off under Typing.\n\nShort keyword prefix (such as zz): start a word with it and the triggers that match so far pop up as you type. Tap one to insert it.\n\nYou can also select text in any app and use Create snippet (saves it) or Insert snippet (opens the picker) from the text menu. Look under the ⋮ or More button. Both can be turned off under Text selection menu."
             2 -> "Locked snippets and the PIN" to "Set a 4-digit PIN, then choose what is locked: trigger prefixes, whole groups, or single snippets.\n\nLocked snippets are hidden from search and suggestions until you enter the PIN. One entry unlocks them for 15 minutes. Lock now locks them again straight away.\n\nThe PIN keeps casual eyes off. It is not encryption."
             3 -> "Placeholders" to "Use these in a snippet's text:\n\n{date} today's date (UK style); {date+7} or {date-1} for other days\n{time} the time now\n{day} the day of the week\n{datetime} date and time\n{clipboard} whatever you last copied\n{cursor} where the cursor ends up\n\nThey are filled in when the snippet is inserted."
             else -> "How to use the app" to "1. Turn the app on in Accessibility settings (the button at the top, if it shows).\n\n2. Choose your FastKeys file under Your snippets file. Your snippets appear straight away. You can also import a CSV or add snippets on this phone.\n\n3. In any app, swipe in from the edge tab or the corner square to open the picker, or just type a trigger.\n\n4. Under Apps to skip, choose apps where it should stay silent, such as banking apps.\n\nPress and hold any setting for a hint."
