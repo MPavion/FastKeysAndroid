@@ -5,7 +5,7 @@ Works with any keyboard (including patched Gboard). No keyboard replacement.
 
 ## Build
 - Android Studio: open this folder, Run, or Build > Build APK.
-- Or push to GitHub: the included workflow builds `app-debug.apk` (Actions > artifact `FastKeysAndroid-debug`).
+- Or push to GitHub: the included workflow builds `FastKeysAndroid.apk` (Actions > artifact `FastKeysAndroid`).
 
 ## First run
 1. Install and open the app.
@@ -106,7 +106,7 @@ the PIN and file locations. "Restore settings" loads one.
 ## Locked snippets (PIN)
 Set a 4-digit PIN in the app. Settings > "Choose what is locked" takes:
 - **Trigger prefixes**, e.g. `secret-, bank-` (nothing is locked by default): any snippet whose trigger starts with one is locked.
-- **Groups**, e.g. `Banking, Private`: every snippet in those groups is locked.
+- **Groups**: tick them from a list of your existing groups; every snippet in a ticked group is locked.
 - A **Locked** tick on any single snippet.
 
 Locked snippets show as "Locked, PIN needed" and are not searchable until you enter the PIN. One entry unlocks
@@ -122,10 +122,6 @@ Snippets from FastKeys are read-only on the phone; edit them in FastKeys. A phon
 trigger as a FastKeys one is hidden in favour of the FastKeys version. FastKeys alternatives (lines starting `/`)
 become separate numbered choices, and `%INPUT_%` / `%SELECT_%` fields become `[Label]` placeholders.
 `tools/convert_fastkeys.py` does the same conversion offline into a CSV.
-
-## Sync
-"Sync folder" mirrors `snippets.csv` (phone-added snippets) into any folder (Syncthing, Google Drive, Dropbox).
-Newer file wins when the app or picker loads; every save writes the file back.
 
 ## Known limits
 - Fields that block ACTION_SET_TEXT fall back to clipboard paste.

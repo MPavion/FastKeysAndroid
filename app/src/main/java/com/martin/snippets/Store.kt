@@ -22,9 +22,7 @@ data class Snippet(
 }
 
 /**
- * Snippets live in a local snippets.csv. If a sync folder is chosen (any folder kept in sync by
- * Syncthing, Google Drive, Dropbox, etc.), the same file is mirrored there: newer file wins on
- * load, and every save pushes the local copy out.
+ * Phone-added snippets live in a local snippets.csv. FastKeys snippets are read from the .fdb.
  */
 object Store {
     const val FILE = "snippets.csv"
@@ -80,9 +78,6 @@ object Store {
     /** What the corner swipe opens: false = compact list, true = full-screen search. */
     fun cornerFull(c: Context): Boolean = prefs(c).getBoolean("corner_full", false)
     fun setCornerFull(c: Context, v: Boolean) = prefs(c).edit().putBoolean("corner_full", v).apply()
-
-    fun syncUri(c: Context): String? = prefs(c).getString("sync_uri", null)
-    fun setSyncUri(c: Context, v: String?) = prefs(c).edit().putString("sync_uri", v).apply()
 
     /** The live FastKeys settings file (.fdb), chosen once. Re-read only when its modified time changes. */
     fun fdbUri(c: Context): String? = prefs(c).getString("fdb_uri", null)
@@ -236,7 +231,7 @@ object Store {
     }
 
     // ---- backup and restore of settings and phone-added snippets (not the PIN, not file locations) ----
-    private val NO_BACKUP = setOf("pin_hash", "pin_salt", "sync_uri", "fdb_uri", "fdb_stamp", "wl_uri", "wl_stamp")
+    private val NO_BACKUP = setOf("pin_hash", "pin_salt", "fdb_uri", "fdb_stamp", "wl_uri", "wl_stamp")
 
     fun backupJson(c: Context): String {
         val o = org.json.JSONObject()
@@ -340,7 +335,6 @@ object Store {
     }
 
     fun load(c: Context) {
-        runCatching { pull(c) }
         lastPull = System.currentTimeMillis()
         loadRules(c)
         refreshFdb(c)
@@ -362,7 +356,6 @@ object Store {
         val now = System.currentTimeMillis()
         if (now - lastPull > 30_000) {
             lastPull = now
-            runCatching { pull(c) }
             if (refreshFdb(c)) stamp = -1L
             loadRules(c)
             refreshWordlist(c)
@@ -397,7 +390,6 @@ object Store {
 
     fun save(c: Context) {
         local(c).writeText(toCsv())
-        runCatching { push(c) }
         stamp = local(c).lastModified()
         rebuild()
     }
@@ -413,29 +405,5 @@ object Store {
         }
         save(c)
         return incoming.size
-    }
-
-    private fun tree(c: Context): DocumentFile? =
-        syncUri(c)?.let { DocumentFile.fromTreeUri(c, Uri.parse(it)) }
-
-    private fun pull(c: Context) {
-        val t = tree(c) ?: return
-        val remote = t.findFile(FILE) ?: return
-        val l = local(c)
-        if (!l.exists() || remote.lastModified() > l.lastModified()) {
-            c.contentResolver.openInputStream(remote.uri)?.use {
-                l.writeText(it.readBytes().toString(Charsets.UTF_8))
-            }
-            if (remote.lastModified() > 0) l.setLastModified(remote.lastModified())
-        }
-    }
-
-    private fun push(c: Context) {
-        val t = tree(c) ?: return
-        val remote = t.findFile(FILE) ?: t.createFile("text/csv", FILE) ?: return
-        c.contentResolver.openOutputStream(remote.uri, "wt")?.use {
-            it.write(local(c).readBytes())
-        }
-        if (remote.lastModified() > 0) local(c).setLastModified(remote.lastModified())
     }
 }

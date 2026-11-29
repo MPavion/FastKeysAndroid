@@ -45,13 +45,10 @@ class MainActivity : Activity() {
     private lateinit var cornerOpenVal: TextView
     private lateinit var typingSwitch: Switch
     private lateinit var autoSwitch: Switch
-    private lateinit var syncVal: TextView
-    private lateinit var countLabel: TextView
-    private lateinit var list: LinearLayout
-    private lateinit var search: EditText
+    private lateinit var phoneVal: TextView
+    private lateinit var countNote: TextView
 
     private val reqImport = 1
-    private val reqTree = 3
     private val reqFdb = 4
     private val reqWords = 5
     private val reqBackup = 6
@@ -220,16 +217,6 @@ class MainActivity : Activity() {
             )
         }
         data.addView(divider())
-        syncVal = valueRow(data, "Sync folder") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                )
-            }, reqTree)
-        }
-        data.addView(divider())
         actionRow(data, "Export for FastKeys (Excel files in a zip)") { exportZip() }
         data.addView(divider())
         actionRow(data, "Back up settings") {
@@ -268,28 +255,14 @@ class MainActivity : Activity() {
         body.addView(lockCard)
 
         // ---- snippets
-        countLabel = sectionLabel("SNIPPETS")
-        body.addView(countLabel)
-        body.addView(primaryButton("+  Add snippet") { edit(null) }, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = px(10)
-        })
-        search = EditText(this).apply {
-            hint = "Search your snippets"
-            setSingleLine()
-            textSize = 15f
-            setTextColor(ink)
-            setHintTextColor(sub)
-            background = round(Color.WHITE, 12)
-            setPadding(px(14), px(12), px(14), px(12))
-        }
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { renderList() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        body.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(list)
+        body.addView(sectionLabel("SNIPPETS"))
+        val snipCard = card()
+        actionRow(snipCard, "+  Add snippet") { edit(null) }
+        snipCard.addView(divider())
+        phoneVal = valueRow(snipCard, "Added on this phone") { phoneSnippets() }
+        body.addView(snipCard)
+        countNote = note("")
+        body.addView(countNote)
 
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -518,7 +491,9 @@ class MainActivity : Activity() {
         cornerVal.text = corners[Store.corner(this)]
         cornerOpenVal.text = if (Store.cornerFull(this)) "Full-screen search" else "Compact list"
         fdbVal.text = if (Store.fdbUri(this) != null) "${Store.fdbCount()} snippets" else "Not set"
-        syncVal.text = if (Store.syncUri(this) != null) "Syncing" else "Not set"
+        val mine = Store.items.count { !it.fk }
+        phoneVal.text = mine.toString()
+        countNote.text = "${Store.visible().size} snippets available (${Store.fdbCount()} from FastKeys, $mine added on this phone)."
 
         typingSwitch.isChecked = Store.typing(this)
         autoSwitch.isChecked = Store.autoExpand(this)
@@ -528,66 +503,8 @@ class MainActivity : Activity() {
         gamesSwitch.isChecked = Store.skipGames(this)
         skipVal.text = Store.skipped(this).size.let { if (it == 0) "None" else "$it apps" }
         wordsVal.text = if (Store.wordlistUri(this) != null) "In use" else "Not set"
-        renderList()
     }
 
-    private fun renderList() {
-        val q = search.text.toString().trim().lowercase()
-        val shown = Store.visible().filter {
-            q.isEmpty() || (it.abbr + " " + it.trigger + " " + it.group).lowercase().contains(q)
-        }
-        countLabel.text = "SNIPPETS  ·  ${Store.visible().size}"
-        list.removeAllViews()
-        if (shown.isEmpty()) {
-            list.addView(TextView(this).apply {
-                text = if (Store.items.isEmpty()) "No snippets yet. Import a CSV or add one." else "Nothing matches."
-                textSize = 14f
-                setTextColor(sub)
-                setPadding(px(6), px(8), px(6), px(8))
-            })
-            return
-        }
-        shown.forEach { s ->
-            val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = round(Color.WHITE, 14)
-                setPadding(px(14), px(12), px(14), px(12))
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) }
-            }
-            c.addView(TextView(this).apply {
-                text = if (s.abbr.isBlank()) "(no name)" else s.abbr
-                textSize = 15f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(ink)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            })
-            if (s.trigger.isNotBlank() || s.group.isNotBlank()) {
-                val pills = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, px(4), 0, px(2))
-                }
-                if (s.trigger.isNotBlank()) pills.addView(
-                    pill(Store.shortTrigger(this, s), primary, Color.rgb(232, 235, 250)),
-                    LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(6) }
-                )
-                if (s.group.isNotBlank()) pills.addView(pill(s.group, sub, Color.rgb(238, 239, 243)))
-                c.addView(pills)
-            }
-            c.addView(TextView(this).apply {
-                text = s.text.replace("\n", " ")
-                textSize = 13f
-                setTextColor(sub)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            })
-            tappable(c) {
-                if (s.fk) Toast.makeText(this, "From FastKeys. Edit it there and it updates here.", Toast.LENGTH_LONG).show()
-                else edit(s)
-            }
-            list.addView(c)
-        }
-    }
 
     // ===== dialogs ==========================================================================
 
@@ -632,26 +549,45 @@ class MainActivity : Activity() {
     }
 
     private fun lockRulesDialog() {
-        fun box(h: String, v: String) = EditText(this).apply { hint = h; setText(v) }
-        val pre = box("Trigger prefixes, e.g. secret-, bank-", Store.lockPrefixText(this))
-        val grp = box("Groups, e.g. Banking, Private", Store.lockGroupText(this))
+        val pre = EditText(this).apply { hint = "e.g. secret-, bank-"; setText(Store.lockPrefixText(this@MainActivity)) }
+        val chosen = Store.lockGroupText(this).split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val chosenKeys = chosen.map { it.lowercase() }.toSet()
+        val names = (Store.visible().map { it.group.trim() }.filter { it.isNotEmpty() } + chosen)
+            .distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+        val ticked = BooleanArray(names.size) { names[it].lowercase() in chosenKeys }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(20), px(8), px(20), 0)
-            addView(TextView(this@MainActivity).apply { text = "Snippets whose trigger starts with:"; textSize = 13f })
+            addView(TextView(this@MainActivity).apply { text = "Lock every snippet whose trigger starts with:"; textSize = 13f })
             addView(pre)
-            addView(TextView(this@MainActivity).apply { text = "Snippets in these groups:"; textSize = 13f; setPadding(0, px(12), 0, 0) })
-            addView(grp)
             addView(TextView(this@MainActivity).apply {
-                text = "Separate entries with commas. Anything matching needs your PIN. You can also tick Locked on a single snippet."
-                textSize = 12f; setPadding(0, px(12), 0, 0)
+                text = "Separate with commas. You can also tick Locked on a single snippet."
+                textSize = 12f; setPadding(0, px(8), 0, 0)
             })
         }
         AlertDialog.Builder(this).setTitle("Locked snippets").setView(form)
-            .setPositiveButton("Save") { _, _ ->
-                Store.setLockRules(this, pre.text.toString().trim(), grp.text.toString().trim())
-                Store.save(this); refresh()
+            .setPositiveButton("Next: groups") { _, _ ->
+                val prefixes = pre.text.toString().trim()
+                if (names.isEmpty()) {
+                    Store.setLockRules(this, prefixes, ""); Store.save(this); refresh()
+                    Toast.makeText(this, "No groups to choose from yet.", Toast.LENGTH_SHORT).show()
+                } else AlertDialog.Builder(this).setTitle("Lock these groups")
+                    .setMultiChoiceItems(names.toTypedArray(), ticked) { _, i, on -> ticked[i] = on }
+                    .setPositiveButton("Save") { _, _ ->
+                        val groups = names.filterIndexed { i, _ -> ticked[i] }.joinToString(", ")
+                        Store.setLockRules(this, prefixes, groups); Store.save(this); refresh()
+                    }.setNegativeButton("Cancel", null).show()
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun phoneSnippets() {
+        val mine = Store.items.filter { !it.fk }.sortedBy { it.abbr.lowercase() }
+        if (mine.isEmpty()) {
+            Toast.makeText(this, "Nothing added on this phone yet.", Toast.LENGTH_SHORT).show(); return
+        }
+        AlertDialog.Builder(this).setTitle("Added on this phone")
+            .setItems(mine.map { it.abbr.ifBlank { "(no name)" } }.toTypedArray()) { _, i -> edit(mine[i]) }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun pinDialog() {
@@ -785,15 +721,6 @@ class MainActivity : Activity() {
                 Store.load(this)
                 if (Store.fdbCount() == 0)
                     Toast.makeText(this, "No snippets found. Is that the FastKeys settings file?", Toast.LENGTH_LONG).show()
-            }
-            reqTree -> {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-                Store.setSyncUri(this, uri.toString())
-                Store.load(this)   // pulls a newer remote file if one exists
-                Store.save(this)   // and makes sure the folder has a copy
             }
         }
         refresh()
