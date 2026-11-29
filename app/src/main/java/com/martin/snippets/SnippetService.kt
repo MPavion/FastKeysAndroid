@@ -108,7 +108,7 @@ class SnippetService : AccessibilityService() {
 
     // ===== PIN lock for sensitive snippets ===================================================
 
-    private fun needsPin(s: Snippet) = s.sensitive && !Store.isUnlocked()
+    private fun needsPin(s: Snippet) = Store.isLocked(s) && !Store.isUnlocked()
 
     private fun shownText(s: Snippet) =
         if (needsPin(s)) "\uD83D\uDD12 Locked \u2013 PIN needed" else s.text.replace("\n", " ")

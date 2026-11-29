@@ -42,15 +42,40 @@ Typing events are read locally by the accessibility service and never leave the 
 
 ## CSV format
 ```
-abbreviation,expansion,group,trigger
+abbreviation,expansion,group,trigger,auto,sensitive
 Sign-off,"Kind regards,
-Martin",Email,zsig
-Home address,"1 Example Street, Southport",Personal,zaddr
+Martin",Email,zsig,,
+Home address,"1 Example Street, Southport",Personal,zaddr,,1
 ```
-`abbreviation` is the display name. Header row and the `trigger` column are optional. Multi-line text must be in quotes. Import merges by abbreviation.
+`abbreviation` is the display name. Only the first two columns are required. `auto` (1) expands as you type the
+trigger; `sensitive` (1) locks that snippet behind the PIN. Multi-line text must be in quotes. Import merges by abbreviation.
+
+## Fill-in forms and pickers
+`[Label]` placeholders in a snippet open a small form before inserting. A field labelled Date or Time opens
+the Android date or time picker.
+
+## Locked snippets (PIN)
+Set a 4-digit PIN in the app. Settings > "Choose what is locked" takes:
+- **Trigger prefixes**, e.g. `coding-api, personal-`: any snippet whose trigger starts with one is locked.
+- **Groups**, e.g. `Banking, Health`: every snippet in those groups is locked.
+- A **Locked** tick on any single snippet.
+
+Locked snippets show as "Locked, PIN needed" and are not searchable until you enter the PIN. One entry unlocks
+everything for 15 minutes ("Lock now" re-locks early). Five wrong tries give a 30-second lockout. The PIN is stored
+as a salted SHA-256 hash. This keeps casual eyes off; it is not encryption of the snippet file.
+
+## FastKeys (Windows) as the source
+Choose your FastKeys settings file (`.fdb`) once under "FastKeys file". Keep it in a folder synced to the phone
+(Drive, Syncthing, etc.). The app checks the file's modified time about every 30 seconds and re-reads it only when
+it has changed, otherwise it uses a cached copy. If the file is unreadable, the last good copy stays in use.
+Only the Snippets block is read, and only plain "Send" entries. Phrase-file links and macros are skipped.
+Snippets from FastKeys are read-only on the phone; edit them in FastKeys. A phone-added snippet with the same
+trigger as a FastKeys one is hidden in favour of the FastKeys version. FastKeys alternatives (lines starting `/`)
+become separate numbered choices, and `%INPUT_%` / `%SELECT_%` fields become `[Label]` placeholders.
+`tools/convert_fastkeys.py` does the same conversion offline into a CSV.
 
 ## Sync
-"Sync folder" mirrors `snippets.csv` into any folder (Syncthing, Google Drive, Dropbox, DriveSync).
+"Sync folder" mirrors `snippets.csv` (phone-added snippets) into any folder (Syncthing, Google Drive, Dropbox).
 Newer file wins when the app or picker loads; every save writes the file back.
 
 ## Known limits

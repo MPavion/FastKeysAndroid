@@ -9,7 +9,6 @@ object Fdb {
     private const val END = "∟"
     private const val ZWJ = "‍"
     val AUTO = setOf("sigper", "bwm", ":'", ":(", ":)", "runnypoo")
-    private val SENSITIVE_PREFIXES = listOf("coding-api", "personal-")
 
     private val inputRe = Regex("%(INPUT|SELECT)_([^%]*)%")
     private val varRe = Regex("%A_([A-Za-z]+)%")
@@ -66,13 +65,12 @@ object Fdb {
             val abbr = p[1]; val name0 = p[11]; val typ = p[12]
             if (typ != "Send" || abbr.isEmpty()) continue
             val group = groups.getOrElse(section) { "" }
-            val locked = SENSITIVE_PREFIXES.any { abbr.lowercase().startsWith(it) }
             val text = placeholders(clean(p[2]))
             val name = placeholders(name0.replace(' ', ' '))
             val chunks = alternatives(text).map { it.trimEnd('\n') }
             chunks.forEachIndexed { i, c ->
                 val s = Snippet(label(name.ifEmpty { abbr }, c, i + 1, chunks.size), c, group, abbr,
-                    abbr in AUTO, locked)
+                    abbr in AUTO, false)
                 s.fk = true
                 if (out.none { it.abbr == s.abbr && it.text == s.text && it.group == s.group && it.trigger == s.trigger }) out.add(s)
             }

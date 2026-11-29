@@ -95,6 +95,23 @@ object Store {
     fun autoExpand(c: Context): Boolean = prefs(c).getBoolean("auto_expand", true)
     fun setAutoExpand(c: Context, v: Boolean) = prefs(c).edit().putBoolean("auto_expand", v).apply()
 
+    // ---- what gets locked: per-snippet flag, trigger prefixes, or whole groups (comma-separated lists) ----
+    private var lockPrefixes: List<String> = listOf("coding-api", "personal-")
+    private var lockGroups: List<String> = emptyList()
+    private fun splitList(v: String) = v.split(',', '\n').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    fun lockPrefixText(c: Context): String = prefs(c).getString("lock_prefixes", "coding-api, personal-")!!
+    fun lockGroupText(c: Context): String = prefs(c).getString("lock_groups", "")!!
+    fun setLockRules(c: Context, prefixes: String, groups: String) {
+        prefs(c).edit().putString("lock_prefixes", prefixes).putString("lock_groups", groups).apply()
+        loadRules(c)
+    }
+    private fun loadRules(c: Context) {
+        lockPrefixes = splitList(lockPrefixText(c)); lockGroups = splitList(lockGroupText(c))
+    }
+    fun isLocked(s: Snippet): Boolean =
+        s.sensitive || lockPrefixes.any { s.trigger.lowercase().startsWith(it) } ||
+            (s.group.isNotBlank() && s.group.trim().lowercase() in lockGroups)
+
     // ---- PIN lock for sensitive snippets: enter once, stays open for 15 minutes ----
     const val UNLOCK_MS = 15 * 60 * 1000L
     @Volatile private var unlockedUntil = 0L
@@ -159,6 +176,7 @@ object Store {
     fun load(c: Context) {
         runCatching { pull(c) }
         lastPull = System.currentTimeMillis()
+        loadRules(c)
         refreshFdb(c)
         readLocal(c)
     }
@@ -179,6 +197,7 @@ object Store {
             lastPull = now
             runCatching { pull(c) }
             if (refreshFdb(c)) stamp = -1L
+            loadRules(c)
         }
         val f = local(c)
         val m = if (f.exists()) f.lastModified() else 0L

@@ -201,6 +201,8 @@ class MainActivity : Activity() {
         val lockCard = card()
         actionRow(lockCard, "Set or change PIN") { pinDialog() }
         lockCard.addView(divider())
+        actionRow(lockCard, "Choose what is locked…") { lockRulesDialog() }
+        lockCard.addView(divider())
         actionRow(lockCard, "Lock now") {
             Store.lock(); Toast.makeText(this, "Locked.", Toast.LENGTH_SHORT).show()
         }
@@ -508,6 +510,29 @@ class MainActivity : Activity() {
             .setItems(arrayOf("Compact list", "Full-screen search")) { _, i ->
                 Store.setCornerFull(this, i == 1); refresh()
             }.show()
+    }
+
+    private fun lockRulesDialog() {
+        fun box(h: String, v: String) = EditText(this).apply { hint = h; setText(v) }
+        val pre = box("Trigger prefixes, e.g. coding-api, personal-", Store.lockPrefixText(this))
+        val grp = box("Groups, e.g. Banking, Health", Store.lockGroupText(this))
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(20), px(8), px(20), 0)
+            addView(TextView(this@MainActivity).apply { text = "Snippets whose trigger starts with:"; textSize = 13f })
+            addView(pre)
+            addView(TextView(this@MainActivity).apply { text = "Snippets in these groups:"; textSize = 13f; setPadding(0, px(12), 0, 0) })
+            addView(grp)
+            addView(TextView(this@MainActivity).apply {
+                text = "Separate entries with commas. Anything matching needs your PIN. You can also tick Locked on a single snippet."
+                textSize = 12f; setPadding(0, px(12), 0, 0)
+            })
+        }
+        AlertDialog.Builder(this).setTitle("Locked snippets").setView(form)
+            .setPositiveButton("Save") { _, _ ->
+                Store.setLockRules(this, pre.text.toString().trim(), grp.text.toString().trim())
+                Store.save(this); refresh()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun pinDialog() {
