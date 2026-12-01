@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -19,7 +21,7 @@ android {
     // fastkeys.keyAlias, fastkeys.keyPassword) or the FASTKEYS_* environment variables (set from
     // GitHub Actions secrets in CI). The key itself is never committed. If none is set, builds fall
     // back to the standard debug key.
-    val localProps = java.util.Properties().apply {
+    val localProps = Properties().apply {
         val lp = rootProject.file("local.properties")
         if (lp.exists()) lp.inputStream().use { load(it) }
     }
