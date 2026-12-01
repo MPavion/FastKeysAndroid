@@ -1,9 +1,10 @@
+# Signing keys and local config: never commit these
+*.keystore
+*.jks
+local.properties
 
-# Added by the Nov 2026 security review: keep secrets, data and build output out of git
+# Build output and IDE files
 .gradle/
 build/
-local.properties
-*.jks
-*.keystore
 .idea/
 captures/

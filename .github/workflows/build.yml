@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,8 +16,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+      - name: Restore signing key from secrets
+        env:
+          FASTKEYS_KEYSTORE_B64: ${{ secrets.FASTKEYS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$FASTKEYS_KEYSTORE_B64" ]; then
+            echo "$FASTKEYS_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fastkeys-release.jks"
+            echo "FASTKEYS_STORE_FILE=$RUNNER_TEMP/fastkeys-release.jks" >> "$GITHUB_ENV"
+          fi
       - run: gradle assembleDebug
+        env:
+          FASTKEYS_STORE_PASSWORD: ${{ secrets.FASTKEYS_STORE_PASSWORD }}
+          FASTKEYS_KEY_ALIAS: ${{ secrets.FASTKEYS_KEY_ALIAS }}
+          FASTKEYS_KEY_PASSWORD: ${{ secrets.FASTKEYS_KEY_PASSWORD }}
+      - run: cp app/build/outputs/apk/debug/app-debug.apk FastKeysAndroid.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SnippetPopup-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FastKeysAndroid
+          path: FastKeysAndroid.apk
+      # Publish a release named after the app version (versionName in app/build.gradle.kts).
+      # Pushing the same version again replaces the APK on that release.
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -m1 versionName app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          TAG="v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" FastKeysAndroid.apk --clobber
+          else
+            gh release create "$TAG" FastKeysAndroid.apk --title "FastKeys Android $V" --generate-notes --target "$GITHUB_SHA"
+          fi
