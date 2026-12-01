@@ -16,7 +16,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+      - name: Restore signing key from secrets
+        env:
+          FASTKEYS_KEYSTORE_B64: ${{ secrets.FASTKEYS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$FASTKEYS_KEYSTORE_B64" ]; then
+            echo "$FASTKEYS_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/fastkeys-release.jks"
+            echo "FASTKEYS_STORE_FILE=$RUNNER_TEMP/fastkeys-release.jks" >> "$GITHUB_ENV"
+          fi
       - run: gradle assembleDebug
+        env:
+          FASTKEYS_STORE_PASSWORD: ${{ secrets.FASTKEYS_STORE_PASSWORD }}
+          FASTKEYS_KEY_ALIAS: ${{ secrets.FASTKEYS_KEY_ALIAS }}
+          FASTKEYS_KEY_PASSWORD: ${{ secrets.FASTKEYS_KEY_PASSWORD }}
       - run: cp app/build/outputs/apk/debug/app-debug.apk FastKeysAndroid.apk
       - uses: actions/upload-artifact@v4
         with:
