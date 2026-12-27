@@ -1,5 +1,10 @@
+# Signing keys and local config: never commit these
 *.keystore
 *.jks
 local.properties
+
+# Build output and IDE files
 .gradle/
 build/
+.idea/
+captures/
