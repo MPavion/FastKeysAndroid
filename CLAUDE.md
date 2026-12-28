@@ -50,3 +50,7 @@ parts of `%INPUT_...%` and `%SELECT_...%`, and lines starting `/` are alternativ
 - Commit trailers: follow the session's attribution instructions.
 - `app/fastkeys.keystore` is committed on purpose: a fixed signing key so updates install over the old app. Never change or regenerate it (that forces an uninstall).
 - Private repo. Do not commit real snippet data, PINs or the owner's `.fdb`.
+
+## Spec
+
+SPEC.md is the project's spec. Update it, and its Last updated date, in the same pull request as any change to what the project does, how it runs, its limits or what's next.
